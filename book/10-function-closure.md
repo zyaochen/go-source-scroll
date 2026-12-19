@@ -12,10 +12,10 @@
 
 ## 导读 · 先给结论
 
-- **一切函数值恒为单字 `*funcval`，自 Go 1.1 起彻底告别动态机器码生成**：Go 1.0 靠堆上动态发射机器码蹦床实现闭包，在 W^X 沙箱与移动平台无法落地 [[1]](https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub)。Go 1.1 将函数值统一为指向 `funcval{fn uintptr, ...}` 的单字指针并约定上下文寄存器（`amd64` 为 `RDX`、`arm64` 为 `R26`） [[3]](https://go.dev/doc/go1.1)[[11]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/abi-internal.md)[[12]](https://github.com/golang/go/blob/go1.26.1/src/runtime/runtime2.go)；无捕获顶层函数与方法表达式降为 `RODATA` 共享单字（0 B 堆分配），Go 1.18 后 `runtime.newproc(fn *funcval)` 亦收口为同一协议 [[5]](https://go.dev/doc/go1.18)[[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)[[24]](https://github.com/golang/go/issues/40724)。
-- **闭包捕获按「未取址、未重赋值、≤ 128 B」三条件分流，跨线即迁堆装箱**：Go 1.26.1 `escape.flowClosure` 对满足三条件的捕获变量按值内联（`SetByval = true`），4 个只读 `int64` 占 48 B、仅 1 次分配；一旦重赋值或越过 128 B（128 B → 136 B，从 144 B/1 alloc 跳至 160 B/2 allocs）即标记 `PAUTOHEAP` 独立迁堆 [[7]](https://go.dev/doc/go1.26)[[17]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/escape/escape.go)[[23]](https://github.com/golang/go/blob/go1.26.1/src/internal/runtime/gc/sizeclasses.go)。4 个重赋值 `int64`（`noscan`）经 16 B Tiny 分配器拼块占 80 B（3 allocs），4 个重赋值 `string`（`scan` 跳过 Tiny）占 112 B（5 allocs） [[18]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/typecheck/func.go)。
+- **一切函数值恒为单字 `*funcval`，自 Go 1.1 起彻底告别动态机器码生成**：Go 1.0 靠堆上动态发射机器码蹦床实现闭包，在 W^X 沙箱与移动平台无法落地 [[1]](https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub)。Go 1.1 将函数值统一为指向 `funcval{fn uintptr, ...}` 的单字指针并约定上下文寄存器（`amd64` 为 `RDX`、`arm64` 为 `R26`） [[3]](https://go.dev/doc/go1.1)[[12]](https://github.com/golang/go/blob/go1.26.1/src/runtime/runtime2.go)；无捕获顶层函数与方法表达式降为 `RODATA` 共享单字（0 B 堆分配），Go 1.18 后 `runtime.newproc(fn *funcval)` 亦收口为同一协议 [[5]](https://go.dev/doc/go1.18)[[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)。
+- **闭包捕获按「未取址、未重赋值、≤ 128 B」三条件分流，跨线即迁堆装箱**：Go 1.26.1 `escape.flowClosure` 对满足三条件的捕获变量按值内联（`SetByval = true`），4 个只读 `int64` 占 48 B、仅 1 次分配；一旦重赋值或越过 128 B（128 B → 136 B，从 144 B/1 alloc 跳至 160 B/2 allocs）即标记 `PAUTOHEAP` 独立迁堆 [[7]](https://go.dev/doc/go1.26)[[17]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/escape/escape.go)。4 个重赋值 `int64`（`noscan`）经 16 B Tiny 分配器拼块占 80 B（3 allocs），4 个重赋值 `string`（`scan` 跳过 Tiny）占 112 B（5 allocs） [[23]](https://github.com/golang/go/blob/go1.26.1/src/internal/runtime/gc/sizeclasses.go)。
 - **方法表达式零分配，方法值复用多半纳秒、每调新建慢 15×–21×**：方法表达式 `(*Counter).AddPtr` 走静态 `RODATA`，Go 1.26.1 `darwin/arm64`（`//go:noinline`）间接调用 0.77 ns/op、0 B/op，与直调（0.77 ns/op）持平；方法值 `c.AddPtr` 经 `-fm` 蹦床复用为 1.27 ns/op（1.6×），每调新建并调用时指针接收者需 11.72 ns/op（15.2×，16 B），64 B 值接收者达 16.01 ns/op（20.8×，80 B） [[16]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/walk/closure.go)。`golang/go#80714` 中 `iter.Seq` 返回方法值更使迭代从 2.301 ns/op 退化至 24.94 ns/op（10.8×，24 B/op，2 allocs/op） [[27]](https://github.com/golang/go/issues/80714)。
-- **`T` 与 `*T` 方法集在 `UncommonType` 分表落盘，自动包装器承接解引用与 `panicwrap`**：64 位下 `UncommonType` 表头占 16 B，每条 `abi.Method` 占 16 B 并分列 `Ifn`/`Tfn` 双入口 [[21]](https://github.com/golang/go/blob/go1.26.1/src/internal/abi/type.go)。编译器为 `T` 的值方法合成 `(*T).M` 包装器并插入 `recv == nil` 调 `runtime.panicwrap()` [[15]](https://github.com/golang/go/blob/go1.26.1/src/runtime/error.go)[[19]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/noder/reader.go)；包装器叠加中栈内联、`OTAILCALL` 与 `-race` 曾先后触发 `#23557`、`#73916` 的 `recover()` 失真与 `#81959` 崩盘 [[28]](https://github.com/golang/go/issues/23557)[[29]](https://github.com/golang/go/issues/73916)[[30]](https://github.com/golang/go/issues/81959)。
+- **`T` 与 `*T` 方法集在 `UncommonType` 分表落盘，自动包装器承接解引用与 `panicwrap`**：64 位下 `UncommonType` 表头占 16 B，每条 `abi.Method` 占 16 B 并分列 `Ifn`/`Tfn` 双入口 [[21]](https://github.com/golang/go/blob/go1.26.1/src/internal/abi/type.go)。编译器为 `T` 的值方法合成 `(*T).M` 包装器并插入 `recv == nil` 调 `runtime.panicwrap()` [[15]](https://github.com/golang/go/blob/go1.26.1/src/runtime/error.go)[[19]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/noder/reader.go)；包装器叠加中栈内联、`OTAILCALL` 与 `-race` 曾先后触发 `#23557`、`#73916` 的 `recover()` 失真与 `#81959` 崩盘。
 - **Go 1.22 修复循环变量共享，Go 1.22–1.26 PGO 去虚拟化仍未覆盖带上下文闭包**：Let's Encrypt Boulder 2020-02-29 CAA 复检故障影响约 2.6%（约 300 万张）活跃证书，同源的循环别名推动 Go 1.22 落地按迭代独立变量 [[6]](https://go.dev/doc/go1.22)[[8]](https://go.dev/blog/loopvar-preview)[[31]](https://community.letsencrypt.org/t/2020-02-29-caa-rechecking-bug/114591)。Go 1.26.1 默认 `-d=pgodevirtualize=2` 已可特化热点标准函数值，但带上下文闭包仍受 `#64675` 限制未纳入 [[20]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/devirtualize/pgo.go)[[26]](https://github.com/golang/go/issues/64675)。
 
 沿着本书「结构、时序、成本、演进」四个维度，本篇剖析函数值、闭包与方法集的底层实现：结构维度拆解 `funcval`、`ClosureType`、`MethodValueType`、`makeFuncCtxt` 与 `abi.UncommonType`；时序维度追踪 `SetByval` 判定、`PAUTOHEAP` 迁堆、外层栈帧销毁后读写与 nil 早检；成本维度量化捕获变量数 N、128 B 悬崖、Size Class/Tiny 拼块及六类调用基准；演进维度贯通 Go 1.0 至 Go 1.26 四代替换。结构地图对照两本公开源码解读书——截至 Go 1.14 的《Go 语言设计与实现》 [[33]](https://draven.co/golang/) 与持续更新至 Go 1.26 的《Go 语言底层原理剖析》 [[34]](https://golang.design/under-the-hood/)，数据全部回源至 Go 1.26.1 官方实现。调用约定见 [GS-02](./02-call-convention.md)，逃逸分析见 [GS-03](./03-escape-analysis.md)，接口与反射见 [GS-07](./07-interface-reflect.md)，`for-range` 降糖见 [GS-09](./09-for-range-select.md)。
@@ -139,7 +139,7 @@ clos := &struct {
 }{func.1, &i, &s}
 ```
 
-编译器特意使用匿名结构体与导出字段名 `F`、`X0`、`X1` 并设 `SetNoalg(true)`（因函数不可比较）：强类型结构体让 GC 精准读取指针位图，跨包一致的匿名结构让同布局闭包共享同一份运行时类型描述符；若逃逸分析证实闭包不逃出当前栈帧，`clos` 经 `clo.Prealloc` 直接分配在调用者栈上（0 B 堆分配） [[16]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/walk/closure.go)[[18]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/typecheck/func.go)。
+编译器特意使用匿名结构体与导出字段名 `F`、`X0`、`X1` 并设 `SetNoalg(true)`（因函数不可比较）：强类型结构体让 GC 精准读取指针位图，跨包一致的匿名结构让同布局闭包共享同一份运行时类型描述符；若逃逸分析证实闭包不逃出当前栈帧，`clos` 经 `clo.Prealloc` 直接分配在调用者栈上（0 B 堆分配）。
 
 ### 2.2 `escape.flowClosure` 的 128 B 判据与逃逸时序
 
@@ -197,11 +197,11 @@ $$
 循环体内创建多个逃逸闭包捕获迭代变量 `v` 时，Go 1.21 与 Go 1.22 呈现两种截然不同的堆拓扑 [[6]](https://go.dev/doc/go1.22)[[8]](https://go.dev/blog/loopvar-preview)：
 
 - **Go 1.0–1.21（按循环单槽复用）**：每轮覆写使 `loc.reassigned == true`，全循环只分配 1 个堆箱 `&v`，所有轮次生成的闭包在 `+8` 处共享同一地址，循环结束后全部读到末轮值或爆发数据竞态。
-- **Go 1.22–1.26（按迭代独立箱）**：模块声明 `go 1.22` 及以上后，编译器 `loopvar.ForCapture` 为每轮迭代生成独立变量实例；未逃逸仍留栈零开销，逃逸时按轮独立装箱或按值嵌入，消除跨轮别名 [[6]](https://go.dev/doc/go1.22)[[9]](https://go.dev/wiki/LoopvarExperiment)。
+- **Go 1.22–1.26（按迭代独立箱）**：模块声明 `go 1.22` 及以上后，编译器 `loopvar.ForCapture` 为每轮迭代生成独立变量实例；未逃逸仍留栈零开销，逃逸时按轮独立装箱或按值嵌入，消除跨轮别名 [[9]](https://go.dev/wiki/LoopvarExperiment)。
 
 ![捕获变量共享拓扑：循环槽位复用与 Go 1.22 独立箱](assets/10-function-closure/fig-04.svg)
 
-升级 `go.mod` 时可用 `go build -gcflags=all=-d=loopvar=2 ./...` 列出每个受影响循环的栈/堆去向，若存量并发单测暴露历史假通过，用 `bisect -compile=loopvar go test ./...` 可快速二分定位（`for-range` 其余降糖见 [GS-09](./09-for-range-select.md)） [[8]](https://go.dev/blog/loopvar-preview)[[9]](https://go.dev/wiki/LoopvarExperiment)。
+升级 `go.mod` 时可用 `go build -gcflags=all=-d=loopvar=2 ./...` 列出每个受影响循环的栈/堆去向，若存量并发单测暴露历史假通过，用 `bisect -compile=loopvar go test ./...` 可快速二分定位（`for-range` 其余降糖见 [GS-09](./09-for-range-select.md)）。
 
 ---
 
@@ -211,8 +211,8 @@ Go 提供两种从方法提取函数值的语法：不绑定实例的方法表�
 
 ### 3.1 方法表达式 vs 方法值：语法、求值时机与 nil 早检
 
-- **方法表达式（`T.M` / `(*T).M`）**：把接收者前置为显式首参（如 `(*Counter).AddPtr` 签名为 `func(*Counter, int64) int64`），不捕获任何运行期状态，降级为 `RODATA` 静态单字 `funcval`（0 B 堆分配） [[1]](https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub)[[2]](https://go.dev/ref/spec)。
-- **方法值（`x.M`）**：在表达式求值当下立刻求值接收者 `x` 并固化进闭包，隐藏接收者参数（`c.AddPtr` 签名为 `func(int64) int64`）；若 `x` 为值类型则当场整块值拷贝，后续修改原变量不影响该快照 [[2]](https://go.dev/ref/spec)[[3]](https://go.dev/doc/go1.1)。
+- **方法表达式（`T.M` / `(*T).M`）**：把接收者前置为显式首参（如 `(*Counter).AddPtr` 签名为 `func(*Counter, int64) int64`），不捕获任何运行期状态，降级为 `RODATA` 静态单字 `funcval`（0 B 堆分配）。
+- **方法值（`x.M`）**：在表达式求值当下立刻求值接收者 `x` 并固化进闭包，隐藏接收者参数（`c.AddPtr` 签名为 `func(int64) int64`）；若 `x` 为值类型则当场整块值拷贝，后续修改原变量不影响该快照。
 
 在 Go 1.26.1 `cmd/compile/internal/walk/closure.go` 中，`walkMethodValue` 将 `x.M` 改写为 `MethodValueType` 复合字面量 `&struct{F uintptr; R T}{T.M-fm, x}` [[16]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/walk/closure.go)[[18]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/typecheck/func.go)：
 
@@ -230,13 +230,13 @@ clos := ir.NewCompLitExpr(base.Pos, ir.OCOMPLIT, typ, nil)
 clos.List = []ir.Node{ir.NewUnaryExpr(base.Pos, ir.OCFUNC, methodValueWrapper(n)), n.X}
 ```
 
-三种 `nil` 接收者的崩溃时机由此分化：对 `nil` 接口取方法值（`fn := r.Read`）由 `OCHECKNIL(OITAB)` 在建值行当场 panic；对类型化 `nil` 指针取指针方法值（`fn := (*Counter)(nil).AddPtr`）建值不 panic，把 `nil` 写入 `R` 字段；对类型化 `nil` 指针取值方法或经 `(*T).M` 包装器调用，则在解引用前由 `runtime.panicwrap()` 抛出带类型与方法名的精准错误 [[15]](https://github.com/golang/go/blob/go1.26.1/src/runtime/error.go)[[16]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/walk/closure.go)。
+三种 `nil` 接收者的崩溃时机由此分化：对 `nil` 接口取方法值（`fn := r.Read`）由 `OCHECKNIL(OITAB)` 在建值行当场 panic；对类型化 `nil` 指针取指针方法值（`fn := (*Counter)(nil).AddPtr`）建值不 panic，把 `nil` 写入 `R` 字段；对类型化 `nil` 指针取值方法或经 `(*T).M` 包装器调用，则在解引用前由 `runtime.panicwrap()` 抛出带类型与方法名的精准错误 [[15]](https://github.com/golang/go/blob/go1.26.1/src/runtime/error.go)。
 
 ![方法绑定状态流转：编译期脱糖为直接调用或 -fm 蹦床](assets/10-function-closure/fig-05.svg)
 
 ### 3.2 方法表达式与方法值四维对照及接收者拷贝放大
 
-只要 `x.M` 逃逸，其堆占用即为 `round_size_class(8 + sizeof(T))`（`calc/10.py` 复算） [[18]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/typecheck/func.go)[[23]](https://github.com/golang/go/blob/go1.26.1/src/internal/runtime/gc/sizeclasses.go)：
+只要 `x.M` 逃逸，其堆占用即为 `round_size_class(8 + sizeof(T))`（`calc/10.py` 复算）：
 
 | 接收者类型 | 接收者尺寸 | `MethodValueType` 原始字节 | 堆分配 Size Class | 内部碎片 | 分配次数 |
 |---|---|---|---|---|---|
@@ -253,11 +253,11 @@ clos.List = []ir.Node{ir.NewUnaryExpr(base.Pos, ir.OCFUNC, methodValueWrapper(n)
 
 Unified IR 在 `cmd/compile/internal/noder/reader.go`（第 3855–4017 行）统一生成三类方法包装器 [[19]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/noder/reader.go)：
 
-1. **指针/嵌入提升包装器（`methodWrapper`）**：为 `T` 的值方法在 `*T` 方法集中合成 `(*T).M`；对单层 `*T` 包 `T`，显式插入 `if recv == nil { runtime.panicwrap() }` 后再解引用调 `(T).M` [[15]](https://github.com/golang/go/blob/go1.26.1/src/runtime/error.go)[[19]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/noder/reader.go)。`panicwrap()` 读取调用者 PC 并解析 `pkg.(*T).M` 符号，生成易读报错。
-2. **方法值 `-fm` 蹦床（`wrapMethodValue`）**：合成带 `DUPOK` 去重标志的 `(*T).M-fm` / `T.M-fm` 函数，声明隐藏参数 `.this` 从 `8(RDX)`/`8(R26)` 取出绑定接收者并转发目标方法；多出的一跳解包与转发正是复用方法值多花 0.50 ns 的根源 [[19]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/noder/reader.go)。
-3. **嵌入指针尾调用优化（`addTailCall` 与 `OTAILCALL`）**：当嵌入字段为指针、双接收者皆指针且目标不可内联时，`reader.go:3995` 直接发射 `ir.NewTailCallStmt`（SSA 降级为 `BlockRetJmp`，`stksize = 0`），仅调整接收者指针偏移后 `JMP` 复用当前栈帧，压缩代码体积 [[19]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/noder/reader.go)。
+1. **指针/嵌入提升包装器（`methodWrapper`）**：为 `T` 的值方法在 `*T` 方法集中合成 `(*T).M`；对单层 `*T` 包 `T`，显式插入 `if recv == nil { runtime.panicwrap() }` 后再解引用调 `(T).M`。`panicwrap()` 读取调用者 PC 并解析 `pkg.(*T).M` 符号，生成易读报错。
+2. **方法值 `-fm` 蹦床（`wrapMethodValue`）**：合成带 `DUPOK` 去重标志的 `(*T).M-fm` / `T.M-fm` 函数，声明隐藏参数 `.this` 从 `8(RDX)`/`8(R26)` 取出绑定接收者并转发目标方法；多出的一跳解包与转发正是复用方法值多花 0.50 ns 的根源。
+3. **嵌入指针尾调用优化（`addTailCall` 与 `OTAILCALL`）**：当嵌入字段为指针、双接收者皆指针且目标不可内联时，`reader.go:3995` 直接发射 `ir.NewTailCallStmt`（SSA 降级为 `BlockRetJmp`，`stksize = 0`），仅调整接收者指针偏移后 `JMP` 复用当前栈帧，压缩代码体积。
 
-其余包装器均带 `WRAPPER` 标志：回溯日志自动跳过 `<autogenerated>:1` 帧，而 `defer`/`recover()` 则依赖 `WRAPPER` 帧调整 `gp.panic.argp` 判定直接调用者——一旦叠加中栈内联、`OTAILCALL` 或 `-race`，这层脆弱契约就成了第 5 章多起缺陷的引爆点 [[28]](https://github.com/golang/go/issues/23557)[[29]](https://github.com/golang/go/issues/73916)[[30]](https://github.com/golang/go/issues/81959)。
+其余包装器均带 `WRAPPER` 标志：回溯日志自动跳过 `<autogenerated>:1` 帧，而 `defer`/`recover()` 则依赖 `WRAPPER` 帧调整 `gp.panic.argp` 判定直接调用者——一旦叠加中栈内联、`OTAILCALL` 或 `-race`，这层脆弱约定就成了第 5 章多起缺陷的引爆点。
 
 ---
 
@@ -267,7 +267,7 @@ Unified IR 在 `cmd/compile/internal/noder/reader.go`（第 3855–4017 行）�
 
 ### 4.1 规范里的非对称规则与 `abi.UncommonType` 方法集表
 
-Go 规范规定：定义类型 `T` 的方法集只含值接收者 `T` 方法；指针类型 `*T` 的方法集包含 `*T` 与 `T` 的全部方法；结构体 `S` 嵌入 `T`/`*T` 时，`S` 仅继承 `T` 提升方法，而 `*S` 继承两者全部方法 [[2]](https://go.dev/ref/spec)。对可寻址局部结构体写 `c.AddPtr(1)` 能通过，是因为编译器在调用点隐式补了 `(&c).AddPtr(1)`；接口内部存放不可寻址的值副本，若允许 `T` 满足含指针方法的接口，修改的只是副本，故规范直接把指针方法排除在 `T` 方法集之外 [[2]](https://go.dev/ref/spec)。
+Go 规范规定：定义类型 `T` 的方法集只含值接收者 `T` 方法；指针类型 `*T` 的方法集包含 `*T` 与 `T` 的全部方法；结构体 `S` 嵌入 `T`/`*T` 时，`S` 仅继承 `T` 提升方法，而 `*S` 继承两者全部方法。对可寻址局部结构体写 `c.AddPtr(1)` 能通过，是因为编译器在调用点隐式补了 `(&c).AddPtr(1)`；接口内部存放不可寻址的值副本，若允许 `T` 满足含指针方法的接口，修改的只是副本，故规范直接把指针方法排除在 `T` 方法集之外。
 
 Go 1.26.1 `src/internal/abi/type.go` 原样落盘这套双表结构 [[21]](https://github.com/golang/go/blob/go1.26.1/src/internal/abi/type.go)：
 
@@ -289,7 +289,7 @@ type UncommonType struct {
 }
 ```
 
-方法数组按字典序排列，使 `itab` 构建与接口类型断言仅需 $`O(M_{\text{iface}} + M_{\text{type}})`$ 双指针归并（`itab` 缓存见 [GS-07](./07-interface-reflect.md)）。双入口 `Ifn`/`Tfn` 解决了接口统一单字接收者问题：指针方法 `Ifn == Tfn` 直指本体；值方法 `Tfn` 指 `(T).M`，`Ifn` 指解引用包装器 `(*T).M` [[1]](https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub)[[21]](https://github.com/golang/go/blob/go1.26.1/src/internal/abi/type.go)。
+方法数组按字典序排列，使 `itab` 构建与接口类型断言仅需 $`O(M_{\text{iface}} + M_{\text{type}})`$ 双指针归并（`itab` 缓存见 [GS-07](./07-interface-reflect.md)）。双入口 `Ifn`/`Tfn` 解决了接口统一单字接收者问题：指针方法 `Ifn == Tfn` 直指本体；值方法 `Tfn` 指 `(T).M`，`Ifn` 指解引用包装器 `(*T).M`。
 
 ![UncommonType 方法集表：T 与 *T 元数据及 Ifn/Tfn 双入口](assets/10-function-closure/fig-07.svg)
 
@@ -329,8 +329,8 @@ type UncommonType struct {
 
 两组关键边界由此浮现：
 
-1. **单态间接跳转几乎被乱序 CPU 的分支目标缓冲（BTB）掩盖，真正决定代差的是「每调新建分配」与「能否内联」**：复用期除方法值因 `-fm` 蹦床多 0.50 ns（1.27 ns/op）外，其余调用均落在 0.76–0.78 ns/op；一旦每轮新建逃逸方法值或引用闭包，延迟立刻飙到 11.72–55.86 ns/op（15.2×–72.5×）。
-2. **Go 1.17 闭包内联与 Go 1.22–1.26 PGO 函数去虚拟化的边界**：Go 1.17 支持内联含闭包的外层函数（展开多处时会克隆出不同闭包代码指针） [[4]](https://go.dev/doc/go1.17)；Go 1.21–1.22 推出 PGO 接口交错去虚拟化与内联（典型提速 2%–14%） [[6]](https://go.dev/doc/go1.22)[[10]](https://go.dev/blog/pgo)；随后 `CL 539699`（`#61577`）将 PGO 扩至标准函数值调用，Go 1.26.1 默认 `-d=pgodevirtualize=2` 按 `devirtualize/pgo.go` 插入 `FuncPCABIInternal` 守卫快路径 [[20]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/devirtualize/pgo.go)[[25]](https://github.com/golang/go/issues/61577)：
+1. **单态间接跳转几乎被乱序 CPU 的分支目标缓冲（BTB）掩盖，真正决定代差的是「每调新建分配」与「能否内联」**：复用期除方法值因 `-fm` 蹦床多 0.50 ns（1.27 ns/op）外，其余调用均落在 0.76–0.78 ns/op；一旦每轮新建逃逸方法值或引用闭包，延迟立刻放大到 11.72–55.86 ns/op（15.2×–72.5×）。同样地，带参 `go f(a, b)`、非开放编码 `defer`（见 [GS-08](./08-defer-panic-recover.md)）与 `sync.OnceFunc(f)` 都会在背后构造堆上 `*funcval` 闭包，后者适合初始化期预构建复用，避免落入高频请求循环。
+2. **Go 1.17 闭包内联与 Go 1.22–1.26 PGO 函数去虚拟化的边界**：Go 1.17 支持内联含闭包的外层函数（展开多处时会克隆出不同闭包代码指针）；Go 1.21–1.22 推出 PGO 接口交错去虚拟化与内联（典型提速 2%–14%） [[10]](https://go.dev/blog/pgo)；随后 `CL 539699`（`#61577`）将 PGO 扩至标准函数值调用，Go 1.26.1 默认 `-d=pgodevirtualize=2` 按 `devirtualize/pgo.go` 插入 `FuncPCABIInternal` 守卫快路径 [[20]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/devirtualize/pgo.go)[[25]](https://github.com/golang/go/issues/61577)：
 
 ```go
 // src/cmd/compile/internal/devirtualize/pgo.go (Go 1.26.1 变换示意)
@@ -358,12 +358,12 @@ if internal/abi.FuncPCABIInternal(fn) == internal/abi.FuncPCABIInternal(Concrete
 ### 5.2 【公开事故】`iter.Seq` 返回方法值触发堆逃逸与 10.8× 退化（`golang/go#80714`，2026-08）
 
 - **时间与现象**：2026 年 8 月提报的 `golang/go#80714`（Go 1.25.12，`darwin/arm64`，Apple M2）复现了 `iter.Seq` 方法值的逃逸盲区：编写 `func (Kind) Seq() iter.Seq[Kind] { return Kind(0).Iter }` 并在热点循环中执行 `for range Kind(0).Seq()` 时，`BenchmarkMethodSeq` 耗时 24.94 ns/op、分配 24 B/op 与 2 allocs/op，而等价手写循环 `BenchmarkManual` 仅 2.301 ns/op、0 allocs/op——慢出 10.8 倍 [[27]](https://github.com/golang/go/issues/80714)。
-- **根因与处置**：查看 `-gcflags='-m=2'` 诊断可知，尽管 `Kind.Seq`（cost = 4）被成功内联，底层驱动函数 `Kind.Iter` 因 cost = 85 略超默认 80 节点预算拒绝内联，导致 `Kind(0).Iter` 的 `MethodValueType` 结构体（16 B）与迭代器状态槽（8 B）均被迫上堆，无法触发逃逸消除 [[27]](https://github.com/golang/go/issues/80714)。截至 2026 年 12 月该追踪单仍处于 `open` 状态，热路径需控制驱动函数在 80 节点以内或改为显式回调入参。
+- **根因与处置**：查看 `-gcflags='-m=2'` 诊断可知，尽管 `Kind.Seq`（cost = 4）被成功内联，底层驱动函数 `Kind.Iter` 因 cost = 85 略超默认 80 节点预算拒绝内联，导致 `Kind(0).Iter` 的 `MethodValueType` 结构体（16 B）与迭代器状态槽（8 B）均被迫上堆，无法触发逃逸消除。截至 2026 年 12 月该追踪单仍处于 `open` 状态，热路径需控制驱动函数在 80 节点以内或改为显式回调入参。
 
 ### 5.3 【公开事故】跨包泛型方法闭包叠加栈增长触发 `SIGSEGV`（`golang/go#83372`，2026-11）
 
 - **时间与现象**：2026 年 11 月，社区在 Go 1.26.0–1.26.11（`linux/amd64`）上提报 `golang/go#83372`：跨多个包（`p`、`q`、`r`、`main`）通过闭包调用一个泛型方法、经高阶辅助函数 `q.Twice` 执行该闭包并在过程中触发 goroutine 连续栈增长时，默认编译产物当场触发 `SIGSEGV`（`unexpected fault address 0x100000000`，`fatal error: fault`）；而使用 `-gcflags=all='-N -l'` 关闭优化与内联后程序正常退出 [[35]](https://github.com/golang/go/issues/83372)。
-- **根因与处置**：二分定位追溯至 Unified IR 启用提交；编译器排查显示，不同包在分别实例化同一泛型形状方法 `Box[shape.[]uint8].Call` 时，因跨包交错去虚拟化与内联深度不同，一侧逃逸分析判定接收者或闭包参数留在栈上，另一侧判定其逃逸至堆，叠加链接器在同名符号间误共享蹦床（后续 `CL 874261` 修复 `cmd/link: avoid incorrectly sharing trampolines between symbols with same name`），最终在栈复制更新指针后落向非法地址 [[35]](https://github.com/golang/go/issues/83372)。该案凸显了泛型方法字典、闭包上下文、交错内联与链接器蹦床四者交汇时的调试思路：遇优化版崩溃而 `-N -l` 正常时，先缩小跨包泛型闭包与栈增长触发面。
+- **根因与处置**：二分定位追溯至 Unified IR 启用提交；编译器排查显示，不同包在分别实例化同一泛型形状方法 `Box[shape.[]uint8].Call` 时，因跨包交错去虚拟化与内联深度不同，一侧逃逸分析判定接收者或闭包参数留在栈上，另一侧判定其逃逸至堆，叠加链接器在同名符号间误共享蹦床（后续 `CL 874261` 修复 `cmd/link: avoid incorrectly sharing trampolines between symbols with same name`），最终在栈复制更新指针后落向非法地址。该案凸显了泛型方法字典、闭包上下文、交错内联与链接器蹦床四者交汇时的调试思路：遇优化版崩溃而 `-N -l` 正常时，先缩小跨包泛型闭包与栈增长触发面。
 
 ### 5.4 【示意】高 QPS 网关在热路径每请求构造方法值与多变量引用闭包的 GC 放大
 
