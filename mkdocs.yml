@@ -76,13 +76,13 @@ extra:
   katex: true
   repo_prefix: "book"
   # One entry per stage in book.json, in reading order: "stage: section title in the nav".
+  # The README.md (GS-00) is a top-level index; hooks.py keeps it outside the stage list.
   nav_stages:
-    编译前夜: 编译前夜
-    语言机制: 语言机制
-    调度同步: 调度同步
-    内存与GC: 内存与GC
-    工具链与演进: 工具链与演进
-    索引: 索引
+    编译前夜: 编译前夜 · SSA、调用约定与逃逸
+    语言机制: 语言机制 · 数据结构、错误与函数值
+    调度同步: 调度同步 · GMP、channel 与锁
+    内存与GC: 内存与 GC · 分配器、写屏障与栈
+    工具链与演进: 工具链与演进 · metrics、modules 与 testing
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/zyaochen
