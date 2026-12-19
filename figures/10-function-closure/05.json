@@ -1,0 +1,27 @@
+{
+  "type": "state_machine",
+  "title": "方法绑定状态流转：编译期脱糖为直接调用或 -fm 蹦床",
+  "subtitle": "区分方法表达式、方法值与 nil 接收者在不同阶段触发的静态降级、早检 panic 与包装器跳转",
+  "badge": "绑定流转",
+  "row_height": 176,
+  "states": [
+    {"id": "expr", "label": "方法表达式 T.M", "sub": "显式首参传接收者 · 无捕获", "row": 0, "col": 0, "tone": "green", "icon": "crown"},
+    {"id": "rodata", "label": "RODATA 静态 funcval", "sub": "零堆分配 · 直接跳方法本体", "row": 0, "col": 1, "tone": "teal", "icon": "server"},
+    {"id": "panic", "label": "运行期 Panic", "sub": "OCHECKNIL 或 panicwrap()", "row": 0, "col": 2, "tone": "red", "icon": "crash"},
+    {"id": "mval", "label": "方法值 x.M", "sub": "绑定接收者求值快照", "row": 1, "col": 0, "tone": "blue", "icon": "clock"},
+    {"id": "fm", "label": "堆 funcval + -fm 蹦床", "sub": "R26/DX+8 取 .this 后调目标", "row": 1, "col": 2, "tone": "amber", "icon": "server"}
+  ],
+  "transitions": [
+    {"from": "expr", "to": "rodata", "label": "0 B / 0 alloc", "tone": "green", "curve": -16},
+    {"from": "mval", "to": "fm", "label": "具体类型 (16 B / 80 B)", "tone": "blue", "curve": 24},
+    {"from": "mval", "to": "panic", "label": "nil 接口建值即检 OITAB", "tone": "red", "curve": -22},
+    {"from": "fm", "to": "panic", "label": "(*T).M 包装器遇 nil 指针", "tone": "red", "style": "dashed", "curve": 24}
+  ],
+  "guards_title": "方法绑定三道安全护栏（Go 1.26.1）",
+  "guards": [
+    "接口方法值 walkMethodValue 立即插 OCHECKNIL(OITAB)，不等到回调执行时才暴露 nil panic",
+    "(*T).M 自动指针包装器在解引用前显式检查 recv == nil 并调用 runtime.panicwrap() 给出清晰栈名",
+    "嵌入指针方法满足条件时 addTailCall 发射 OTAILCALL 复用栈帧，减少包装器二进制体积"
+  ],
+  "note": "来源：cmd/compile/internal/walk/closure.go:166-229 与 noder/reader.go:3855-4017@go1.26.1"
+}

@@ -1,0 +1,69 @@
+{
+  "type": "log_tape",
+  "title": "vendor 一致性核对：modules.txt 与 go.mod 逐帧比对",
+  "subtitle": "Go 1.14 起存在顶层 vendor/ 即默认 -mod=vendor，编译前强制校验显式依赖与 replace",
+  "badge": "一致性帧",
+  "panels": [
+    {
+      "label": "(a) 一致状态：go.mod 的 require / replace 与 vendor/modules.txt 元数据逐项对齐，通过校验",
+      "replicas": [
+        {
+          "label": "go.mod",
+          "role": "go 1.24",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "require A v1.1.0", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "require B v1.2.0", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "replace C => ./c", "state": "committed"}
+          ]
+        },
+        {
+          "label": "modules.txt",
+          "role": "vendor 清单",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "# A v1.1.0 ##exp", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "# B v1.2.0 ##exp", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "# C => ./c", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "checkVendorConsistency 校验 ## explicit 标注、replace 路径及 ## go 版本不高于本地工具链"
+    },
+    {
+      "label": "(b) 漂移状态：升级 go.mod 中 B 至 v1.3.0 却未执行 go mod vendor，构建在编译前中断",
+      "replicas": [
+        {
+          "label": "go.mod",
+          "role": "已变更",
+          "icon": "crown",
+          "tone": "amber",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "require A v1.1.0", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "require B v1.3.0", "state": "conflict"},
+            {"idx": 3, "term": 1, "cmd": "replace C => ./c", "state": "committed"}
+          ]
+        },
+        {
+          "label": "modules.txt",
+          "role": "滞后旧帧",
+          "icon": "server",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "# A v1.1.0 ##exp", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "# B v1.2.0 (失配)", "state": "conflict"},
+            {"idx": 3, "term": 2, "cmd": "inconsistent fatal", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "触发 go: inconsistent vendoring，需运行 go mod vendor 同步或显式传 -mod=readonly 忽略"
+    }
+  ],
+  "note": "来源：cmd/go/internal/modload/vendor.go@go1.26.1 与 Go 1.14 发布说明。"
+}

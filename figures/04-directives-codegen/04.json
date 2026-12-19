@@ -1,0 +1,35 @@
+{
+  "type": "spacetime",
+  "title": "cgo 调用借 g0 栈存相对深度并在返回前重抢 P",
+  "subtitle": "从 runtime.cgocall 到 C 执行与可选回调（Go 1.26.1 实测空调用 13.02 ns，往返回调 46.07 ns）",
+  "badge": "时序漫话",
+  "width": 1160,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "userg", "label": "User G", "role": "2 KiB 连续栈", "tone": "blue", "icon": "server"},
+    {"id": "sched", "label": "P / Scheduler", "role": "GOMAXPROCS 配额", "tone": "teal", "icon": "clock"},
+    {"id": "g0", "label": "M.g0 系统栈", "role": "OS pthread 栈", "tone": "amber", "icon": "server"},
+    {"id": "cfunc", "label": "C Function", "role": "C ABI 目标代码", "tone": "purple", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "userg", "t": 1.0, "kind": "dot", "label": "cgoCheckPointer", "tone": "blue"},
+    {"node": "sched", "t": 2.4, "kind": "dot", "label": "entersyscall 解绑 P", "tone": "teal"},
+    {"node": "g0", "t": 3.5, "kind": "dot", "label": "存 g.stack.hi-SP", "tone": "amber"},
+    {"node": "userg", "t": 6.4, "kind": "dot", "label": "回调 lockOSThread", "tone": "purple"},
+    {"node": "sched", "t": 9.0, "kind": "dot", "label": "exitsyscall 抢回 P", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "userg", "to": "sched", "t1": 1.5, "t2": 2.3, "label": "entersyscall()", "mono": true, "tone": "teal"},
+    {"from": "userg", "to": "g0", "t1": 2.6, "t2": 3.4, "label": "asmcgocall 切 g0", "mono": true, "tone": "amber"},
+    {"from": "g0", "to": "cfunc", "t1": 3.7, "t2": 4.6, "label": "_cgo_Cfunc_f(frame)", "mono": true, "tone": "purple"},
+    {"from": "cfunc", "to": "g0", "t1": 5.0, "t2": 5.7, "label": "可选 crosscall2", "mono": true, "tone": "purple", "dashed": true},
+    {"from": "g0", "to": "userg", "t1": 5.8, "t2": 6.3, "label": "cgocallbackg", "mono": true, "tone": "purple", "dashed": true},
+    {"from": "userg", "to": "cfunc", "t1": 6.7, "t2": 7.4, "label": "reentersyscall 返回 C", "mono": true, "tone": "amber", "dashed": true},
+    {"from": "cfunc", "to": "g0", "t1": 7.7, "t2": 8.2, "label": "写回 _cgo_a->r", "mono": true, "tone": "green"},
+    {"from": "g0", "to": "userg", "t1": 8.3, "t2": 8.9, "label": "SP=stack.hi-depth", "mono": true, "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "g0", "t": 4.4, "text": "C 侧调用 _cgo_topofstack() 偏移重算 _cgo_a，防回调触发 Go 栈搬迁后写错旧地址。", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：Go 1.26.1 src/runtime/cgocall.go、src/runtime/asm_amd64.s 与 calc/04.py 实测数据。"
+}

@@ -1,0 +1,26 @@
+{
+  "type": "state_machine",
+  "title": "Green Tea 三态所有权把稀疏与稠密扫描分流",
+  "subtitle": "spanInlineMarkBits.owned 通过原子 Or32 与 Xchg8 在入队和出队间区分 0 / 1 / 多标记",
+  "badge": "状态机涂鸦",
+  "row_height": 168,
+  "states": [
+    {"id": "unowned", "label": "spanScanUnowned (0)", "sub": "未在队列中；首指针原子置位后可入队", "row": 0, "col": 0, "tone": "slate", "icon": "server"},
+    {"id": "onemark", "label": "spanScanOneMark (1)", "sub": "仅 1 个对象触发入队；objptr 携带其索引", "row": 0, "col": 1, "tone": "amber", "icon": "clock"},
+    {"id": "manymark", "label": "spanScanManyMark (2)", "sub": "在队期间又累积 >=1 个新标记，待整页批扫", "row": 1, "col": 1, "tone": "blue", "icon": "crown"},
+    {"id": "scanned", "label": "三路扫描执行", "sub": "OneMark 走单对象；ManyMark 按 nelems/8 分标量与 AVX-512", "row": 1, "col": 0, "tone": "green", "icon": "server"}
+  ],
+  "transitions": [
+    {"from": "unowned", "to": "onemark", "label": "tryAcquire() 胜出并入 FIFO 队", "tone": "amber", "curve": -20},
+    {"from": "onemark", "to": "manymark", "label": "同 Span 再次命中 tryAcquire()", "tone": "blue", "curve": 64},
+    {"from": "onemark", "to": "scanned", "label": "release()==OneMark -> scanObjectSmall", "tone": "amber", "curve": -16},
+    {"from": "manymark", "to": "scanned", "label": "release()==ManyMark -> spanSetScans 差集", "tone": "green", "curve": 18},
+    {"from": "scanned", "to": "unowned", "label": "Xchg8 归零；后续新标可再次入队", "tone": "slate", "style": "dashed", "curve": -64}
+  ],
+  "guards_title": "Go 1.26 扫描分流护栏（runtime/mgcmark_greenteagc.go）",
+  "guards": [
+    "仅对 16 B <= elemsize <= 512 B 小对象启用 spanInlineMarkBits；8 B 与 >512 B 仍走原 scanObject",
+    "toScan = marks &^ scans 精确算未扫差集；AVX-512 需 HasFastScanSpanPacked() 且 objsMarked >= nelems/8（64 B 需 >=15）"
+  ],
+  "note": "来源：runtime/mgcmark_greenteagc.go@go1.26 与 internal/runtime/gc/scan/scan_amd64.go@go1.26"
+}

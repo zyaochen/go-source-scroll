@@ -1,0 +1,65 @@
+{
+  "type": "log_tape",
+  "title": "Fuzz 引擎用 8 位边计数与 100 MiB 共享内存驱动变异",
+  "subtitle": "两帧对比展示种子语料变异、pow2Table 边覆盖按位合并与崩溃最小化持久化路径",
+  "badge": "语料剖面",
+  "panels": [
+    {
+      "label": "(a) 语料变异与 8 位边计数帧（_counters -> pow2Table 8 档幂次分桶）",
+      "replicas": [
+        {
+          "label": "Seed Corpus",
+          "role": "f.Add + testdata",
+          "icon": "server",
+          "tone": "blue",
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "f.Add 种子", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "18 字节变异器", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "interesting 8/16/32", "state": "committed"}
+          ]
+        },
+        {
+          "label": "Edge Counters",
+          "role": "pow2Table 分桶",
+          "icon": "crown",
+          "tone": "green",
+          "entries": [
+            {"idx": 0, "term": 8, "cmd": "edge0: 3->2", "state": "committed"},
+            {"idx": 1, "term": 8, "cmd": "edge1: 0->1 新位", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "edge2: 19->16", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "新快照与基线做 snapshot[i] &^ base[i] 非零即发现新覆盖，入队 GOCACHE/fuzz 继续变异"
+    },
+    {
+      "label": "(b) Worker 进程经 100 MiB 共享内存留存崩溃输入并触发最小化",
+      "replicas": [
+        {
+          "label": "SharedMem",
+          "role": "100 MiB mmap",
+          "icon": "server",
+          "tone": "amber",
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "header(count)", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "当前待测输入", "state": "conflict"},
+            {"idx": 2, "term": 1, "cmd": "Worker 崩溃仍存活", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "Crasher Output",
+          "role": "testdata/fuzz",
+          "icon": "crown",
+          "tone": "red",
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "minimize 裁剪", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "写入回归用例", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "后续 go test 常驻", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "interesting8/16/32 分别含 9 / 19 / 27 个 AFL 风格边界值，8 Worker 60 s 可跑约 720 万次"
+    }
+  ],
+  "note": "来源：src/internal/fuzz/{mutator,coverage,worker}.go@go1.26、calc/22.py 输出"
+}

@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "闭包捕获分叉：只读小值按值拷贝，改写变量上堆",
+  "subtitle": "escape.flowClosure 在遍历完整个函数体后再裁决：未取址、未重赋值且 <= 128 B 走按值捕获，否则提升至堆",
+  "badge": "闭包时序",
+  "width": 1120,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "outer", "label": "外层栈帧", "role": "ClosureCapture", "tone": "blue", "icon": "server"},
+    {"id": "f1", "label": "闭包 f1 (只读)", "role": "readonly (8 B)", "tone": "green", "icon": "bolt"},
+    {"id": "f2", "label": "闭包 f2 (改写)", "role": "mut++ (reassigned)", "tone": "amber", "icon": "bolt"},
+    {"id": "heap", "label": "堆内存 (mheap)", "role": "逃逸承载区", "tone": "red", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "outer", "t": 1.2, "kind": "dot", "label": "声明 readonly, mut", "tone": "blue"},
+    {"node": "outer", "t": 5.6, "kind": "crash", "label": "外层函数返回，栈帧销毁", "tone": "slate"},
+    {"node": "f1", "t": 7.4, "kind": "dot", "label": "读闭包体内副本", "tone": "green"},
+    {"node": "f2", "t": 8.4, "kind": "dot", "label": "经指针自增堆上 mut", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "outer", "to": "f1", "t1": 2.0, "t2": 3.0, "label": "by value (<=128 B, 只读)", "mono": true, "tone": "green"},
+    {"from": "outer", "to": "heap", "t1": 2.6, "t2": 3.8, "label": "moved to heap: mut", "mono": true, "tone": "red"},
+    {"from": "heap", "to": "f2", "t1": 4.0, "t2": 5.0, "label": "存 &mut 指针进 funcval", "tone": "amber"},
+    {"from": "f2", "to": "heap", "t1": 7.6, "t2": 8.8, "label": "*(&mut)++ 跨帧安全访问", "mono": true, "tone": "red"}
+  ],
+  "callouts": [
+    {"node": "outer", "t": 3.6, "text": "Go 1.26 -m=2 实测：readonly capturing by value (addr=false assign=false width=8)；mut capturing by ref -> moved to heap。", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "来源：cmd/compile/internal/escape/escape.go:flowClosure@go1.26.1 与本地 -gcflags='-m=2' 实测。"
+}

@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "接口、泛型还是反射：按类型集合与性能边界选型",
+  "subtitle": "编译期可表达的类型关系绝不下沉到运行时反射；能靠接口多态表达的行为也无需强行泛型化",
+  "badge": "选型树",
+  "width": 1120,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "运行前能确定操作的方法集或类型集合吗？", "detail": "先区分编译期可见性 vs 任意未知结构体", "tone": "blue"},
+    {"id": "q2", "kind": "question", "label": "不同类型需要各自实现不同行为，还是复用同一套逻辑？", "detail": "行为多态 vs 容器/算法复用", "tone": "teal"},
+    {"id": "r_iface", "kind": "recommend", "label": "优先用 interface（配 PGO 去虚化）", "detail": "直接派发 2.10 ns，Go 1.22 PGO 可提速 2–14% 且解耦依赖", "tone": "green"},
+    {"id": "r_gen", "kind": "recommend", "label": "用 Go 1.18+ 泛型（Type Parameters）", "detail": "零 any 装箱与零断言开销，消除容器层堆逃逸", "tone": "blue"},
+    {"id": "q3", "kind": "question", "label": "任意类型检查/编解码是否处于高频热路径？", "detail": "如百万 QPS 序列化、网关校验或热点循环", "tone": "amber"},
+    {"id": "r_ref", "kind": "recommend", "label": "使用现代 reflect API 并缓存元数据", "detail": "Go 1.22 TypeFor + Go 1.25 TypeAssert + SetInt，启动期预解析结构体偏移", "tone": "teal"},
+    {"id": "a_hot", "kind": "antipattern", "label": "避开热循环 reflect.Value.Set / MethodByName", "detail": "改用代码生成（go:generate）、jsontext 词法分层或类型开关，规避 53–113x 减速与 DCE 失效", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "能确定（编译期可知）", "tone": "green"},
+    {"from": "q1", "to": "q3", "label": "不能（如通用 JSON/ORM）", "tone": "amber"},
+    {"from": "q2", "to": "r_iface", "label": "行为随类型变化", "tone": "green"},
+    {"from": "q2", "to": "r_gen", "label": "逻辑相同仅类型不同", "tone": "blue"},
+    {"from": "q3", "to": "r_ref", "label": "低频 / 仅启动期", "tone": "teal"},
+    {"from": "q3", "to": "a_hot", "label": "高频热路径", "tone": "red"}
+  ],
+  "note": "来源：go.dev/blog/when-generics、Go 1.22/1.25 Release Notes 与 calc/07.py"
+}

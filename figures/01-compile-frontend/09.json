@@ -1,0 +1,50 @@
+{
+  "type": "log_tape",
+  "title": "prove 误编译两案：溢出绕界与位宽错配",
+  "subtitle": "安全 Go 代码在 SSA prove 推导失误时，会直接生成越界内存写或高 32 位脏寄存器",
+  "badge": "误编译剖面",
+  "width": 1140,
+  "panels": [
+    {
+      "label": "(a) golang/go#76355（2025-11）：MinInt64 传入 len(s)-i 发生有符号溢出，边界检查被错误删除",
+      "replicas": [
+        {
+          "label": "trigger(MinInt64)",
+          "role": "Go 1.26 前拦截",
+          "icon": "crash",
+          "tone": "red",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "i = -1<<63", "state": "normal"},
+            {"idx": 2, "term": 1, "cmd": "v = 22 - i", "state": "normal"},
+            {"idx": 3, "term": 1, "cmd": "溢出变负值", "state": "conflict"},
+            {"idx": 4, "term": 1, "cmd": "删 IsInBounds", "state": "conflict"},
+            {"idx": 5, "term": 1, "cmd": "越界写内存", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "prove 误把 i <= len(s)-1 推成 v = len(s)-i >= 0，忽略 22 - (-1<<63) 有符号溢出；commit f87aaec 修复"
+    },
+    {
+      "label": "(b) golang/go#79874（2026-06）：slicemask 折叠误把 Const32 [-1] 喂给 64 位 And64",
+      "replicas": [
+        {
+          "label": "slicemask 折叠",
+          "role": "1.25/1.26 回移植",
+          "icon": "crash",
+          "tone": "amber",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 2, "cmd": "slice[k] k<cap", "state": "normal"},
+            {"idx": 2, "term": 2, "cmd": "误生 Const32", "state": "conflict"},
+            {"idx": 3, "term": 2, "cmd": "And64 错配", "state": "conflict"},
+            {"idx": 4, "term": 2, "cmd": "高 32 位脏值", "state": "conflict"},
+            {"idx": 5, "term": 2, "cmd": "修为 Const64", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "修复改为对 64 位掩码生成 Const64，并派生 #79877 要求 SSA 通用运算遇到位宽错配即编译期报错"
+    }
+  ],
+  "note": "来源：github.com/golang/go/issues/76355 与 issues/79874"
+}

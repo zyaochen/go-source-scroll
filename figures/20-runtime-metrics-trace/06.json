@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "Trace 时间轴：一次请求如何拆出排队、协助与停顿",
+  "subtitle": "go tool trace 在同一微秒时间轴上并行呈现 G/M/P 与 GC 事件，一眼区分排队与全局停顿",
+  "badge": "追踪时序",
+  "width": 1120,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "g42", "label": "G42 Handler", "role": "业务请求协程", "tone": "blue", "icon": "server"},
+    {"id": "p0", "label": "P0 Runqueue", "role": "逻辑核运行队列", "tone": "teal", "icon": "clock"},
+    {"id": "gc", "label": "GC Worker", "role": "并发标记与协助", "tone": "amber", "icon": "crown"},
+    {"id": "stw", "label": "STW Gate", "role": "全局安全点停顿", "tone": "red", "icon": "crash"}
+  ],
+  "events": [
+    {"node": "g42", "t": 1.2, "t2": 3.4, "kind": "gc_pause", "label": "Sched Latency 18.5 ms", "pos": "above", "tone": "amber"},
+    {"node": "g42", "t": 4.4, "t2": 7.0, "kind": "gc_pause", "label": "Mark Assist 24.3 ms", "pos": "above", "tone": "purple"},
+    {"node": "stw", "t": 7.8, "t2": 8.6, "kind": "gc_pause", "label": "STW2 0.35 ms", "pos": "above", "tone": "red"},
+    {"node": "g42", "t": 9.5, "kind": "dot", "label": "响应写回 48.0 ms", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "p0", "to": "g42", "t1": 0.6, "t2": 1.1, "label": "GoUnblock -> Runnable", "mono": true, "tone": "teal"},
+    {"from": "p0", "to": "g42", "t1": 3.5, "t2": 4.1, "label": "GoStart (上核运行)", "mono": true, "tone": "blue"},
+    {"from": "gc", "to": "g42", "t1": 4.2, "t2": 4.5, "label": "mallocgc 触发协助", "mono": true, "tone": "purple"},
+    {"from": "stw", "to": "p0", "t1": 7.6, "t2": 7.9, "label": "STW stopping 0.18 ms", "mono": true, "tone": "red", "dashed": true}
+  ],
+  "callouts": [
+    {"node": "g42", "t": 5.7, "text": "单次 48.0 ms 长尾中，STW 仅占 1.2 ms，89.1% 耗时在 Sched Latency 与 Mark Assist。", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "来源：go tool trace 事件模型与 calc/20.py 30 s trace 请求 P99 拆解算例。"
+}

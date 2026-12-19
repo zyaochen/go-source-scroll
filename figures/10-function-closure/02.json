@@ -1,0 +1,71 @@
+{
+  "type": "log_tape",
+  "title": "funcval 三类剖面：静态只读、按值嵌入与按引用指针",
+  "subtitle": "64 位 Go 1.26.1 下首字恒为 8 B 代码指针 fn，后续载荷布局决定堆分配次数与字节数",
+  "badge": "内存剖面",
+  "panels": [
+    {
+      "label": "(a) 非捕获闭包 (RODATA 0 alloc) vs 按值捕获 4 个 int64 (48 B · 1 alloc)",
+      "replicas": [
+        {
+          "label": "NonCapturing",
+          "role": "RODATA · 0 B 堆",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "+0: fn PC (8B)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "ByVal 4×int64",
+          "role": "Heap SC5 · 48 B",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "+0: fn PC", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "+8: X0 int64", "state": "committed"},
+            {"idx": 3, "term": 16, "cmd": "+16: X1 int64", "state": "committed"},
+            {"idx": 4, "term": 24, "cmd": "+24: X2 int64", "state": "committed"},
+            {"idx": 5, "term": 32, "cmd": "+32: X3 (8B pad)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "未取址、未重赋值且 <= 128 B 时直接按值内联进 funcval，40 B 向上对齐 Size Class 5 (48 B)，仅 1 次分配"
+    },
+    {
+      "label": "(b) 按引用捕获 4 个 string (112 B · 5 allocs) vs 64 B 值接收者方法值 (80 B · 1 alloc)",
+      "replicas": [
+        {
+          "label": "ByRef 4×str",
+          "role": "48B + 4×16B",
+          "icon": "server",
+          "tone": "red",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "+0: fn PC", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "+8: *s0 ->16B", "state": "conflict"},
+            {"idx": 3, "term": 16, "cmd": "+16: *s1 ->16B", "state": "conflict"},
+            {"idx": 4, "term": 24, "cmd": "+24: *s2 ->16B", "state": "conflict"},
+            {"idx": 5, "term": 32, "cmd": "+32: *s3 ->16B", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "Val MethodVal",
+          "role": "Heap SC7 · 80 B",
+          "icon": "clock",
+          "tone": "amber",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "+0: T.M-fm PC", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "+8: R Counter(64B)", "state": "uncommitted"},
+            {"idx": 3, "term": 72, "cmd": "+72: 8B SC7 pad", "state": "uncommitted"}
+          ]
+        }
+      ],
+      "callout": "string 含指针跳过 16 B tiny 块，4 个重赋值 string 产生 1+4=5 次堆分配 (112 B)；64 B 值方法值整体拷贝至 80 B"
+    }
+  ],
+  "note": "来源：cmd/compile/internal/typecheck/func.go@go1.26.1 与 calc/10.py 复算输出"
+}

@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "四类逃生舱线上故障的触发点、实证数字与防线",
+  "subtitle": "对照三起公开事件与一组百万 QPS 网关算例，把踩坑边界落到可执行的 CI 与运行防线",
+  "badge": "事故对照",
+  "width": 1160,
+  "name_col_width": 192,
+  "name_col_title": "案例 / 场景",
+  "columns": ["触发边界", "实证指标与现象", "根因机制", "工程防线"],
+  "rows": [
+    {
+      "name": "CockroachDB cgo",
+      "subtitle": "公开实证 (2015)",
+      "badge": "边界成本",
+      "tone": "amber",
+      "cells": [
+        "RocksDB 等 C++ 存储引擎高频跨边界与阻塞调用",
+        "171 ns vs 1.83 ns (93.4×)；无限阻塞撞 SetMaxThreads",
+        "栈切换、C.CString 复制与阻塞占用完整 OS 线程",
+        "合批下沉、有界并发池、Go 1.24 noescape/nocallback"
+      ]
+    },
+    {
+      "name": "bbolt + checkptr",
+      "subtitle": "公开事件 (2020)",
+      "badge": "对齐越界",
+      "tone": "red",
+      "cells": [
+        "Go 1.14 -race 默认开 -d=checkptr=1 跑单测",
+        "(*freelist).write 崩溃；修复后延迟仅变 -0.3%～+1.1%",
+        "未对齐转换与 [maxAlloc] 巨型数组强转跨堆对象",
+        "改精确长度 unsafe.Slice，CI 强制 -race 门禁"
+      ]
+    },
+    {
+      "name": "Go plugin 失配",
+      "subtitle": "公开缺陷 (#31354)",
+      "badge": "ABI 锁死",
+      "tone": "purple",
+      "cells": [
+        "模块内外构建或参数不一致时调用 plugin.Open",
+        "报 different version of package；-race 竞态漏报",
+        "runtime 校验 pkghash 全量一致且 race 不支持动态模块",
+        "改 HashiCorp go-plugin RPC 或静态代码生成"
+      ]
+    },
+    {
+      "name": "1M QPS 网关算例",
+      "subtitle": "机制示意 (calc/04)",
+      "badge": "批处理+栈",
+      "tone": "blue",
+      "cells": [
+        "热路径逐包 cgo 传结构体 + 2,000 阻塞 C 调用",
+        "逐包 35.44 mCore / 22.89 MiB/s；2,000 线程栈占 16,000 MiB",
+        "默认逃逸+cgocheck 放大开销；pthread 8 MiB vs G 2 KiB",
+        "32 项合批降 CPU 32×，有界 50 工人锁栈在 400 MiB"
+      ]
+    }
+  ],
+  "note": "来源：Cockroach Labs (2015)、etcd-io/bbolt#201、golang/go#31354/#24245 与 calc/04.py。"
+}

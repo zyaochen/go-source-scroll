@@ -1,0 +1,48 @@
+{
+  "type": "log_tape",
+  "title": "每 P 512 槽位写屏障缓冲把指针写摊平为批量刷盘",
+  "subtitle": "单次混合写屏障仅向当前 P 的 4096 B wbBuf 追加 old 与 new 两个指针，满 256 次写才刷入工作队列",
+  "badge": "缓冲剖面",
+  "panels": [
+    {
+      "label": "(a) 快路径（汇编 gcWriteBarrier）：不破坏通用寄存器、无锁写入 P.wbBuf",
+      "replicas": [
+        {
+          "label": "P.wbBuf",
+          "role": "4096 B / 512 槽",
+          "icon": "bolt",
+          "tone": "blue",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "old_1", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "new_1", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "old_2", "state": "uncommitted"},
+            {"idx": 4, "term": 2, "cmd": "new_2", "state": "uncommitted"},
+            {"idx": 5, "term": 0, "cmd": "next->空闲", "state": "empty"}
+          ]
+        }
+      ],
+      "callout": "单次写入只比较 next + 16 <= end 并顺序写两字，无需进运行时锁或安全点"
+    },
+    {
+      "label": "(b) 慢路径（wbBufFlush）：满 512 槽（256 次混合写）切系统栈批量标记并回置 next",
+      "replicas": [
+        {
+          "label": "P.wbBuf",
+          "role": "已满触发刷盘",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "slot 0..255", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "slot 256..511", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "wbBufFlush1", "state": "conflict"},
+            {"idx": 4, "term": 2, "cmd": "入 gcWork", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "systemstack 批量置灰未标记对象后复位 next = &buf[0]，均摊锁竞争与缓存抖动"
+    }
+  ],
+  "note": "来源：runtime/mwbbuf.go@go1.26（wbBufEntries = 512）与 calc/17.py"
+}

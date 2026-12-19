@@ -1,0 +1,36 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "25% 后台标记配三类工作协程，超速分配交协助补齐",
+  "subtitle": "以 GOMAXPROCS=6 为例，Pacer 组合 Dedicated、Fractional、Idle 与 Mutator Assist 协同排水",
+  "badge": "协作拓扑",
+  "body_height": 480,
+  "nodes": [
+    {"id": "ded", "label": "Dedicated", "tag": "1 核全速标记", "angle": -90, "tone": "blue", "icon": "crown"},
+    {"id": "frac", "label": "Fractional", "tag": "8.3% 补齐误差", "angle": -18, "tone": "teal", "icon": "clock"},
+    {"id": "idle", "label": "Idle Worker", "tag": "最多 5 核借闲", "angle": 54, "tone": "green", "icon": "server"},
+    {"id": "asst", "label": "Mark Assist", "tag": "分配超速征税", "angle": 126, "tone": "red", "icon": "bolt"},
+    {"id": "lim", "label": "CPU Limiter", "tag": "50% 漏桶封顶", "angle": 198, "tone": "purple", "icon": "clock"}
+  ],
+  "groups": [
+    {"label": "25% 后台预算池（1.5 核）", "members": ["ded", "frac", "idle"], "tone": "blue"},
+    {"label": "突刺反压与防抖保护", "members": ["asst", "lim"], "tone": "red"}
+  ],
+  "edges": [
+    {"from": "ded", "to": "asst", "label": "注入 bgScanCredit", "tone": "green", "curve": -28},
+    {"from": "lim", "to": "asst", "label": "超 50% 停协助", "tone": "purple", "dashed": true, "curve": 32}
+  ],
+  "side_notes": [
+    {
+      "title": "误差补偿规则",
+      "text": "GOMAXPROCS=6 时 25% 目标为 1.5 核，四舍五入误差 +33.3% 超过 30% 阈值，Pacer 启 1 个 Dedicated + 8.3% Fractional 精确逼近 25%。",
+      "tone": "blue"
+    },
+    {
+      "title": "50% 硬护栏",
+      "text": "当 GOMEMLIMIT 过低引发高频标记，CPU Limiter 漏桶在 2*GOMAXPROCS 窗口内将 GC 占比封顶在 50%，暂停 Assist 防止业务停摆。",
+      "tone": "purple"
+    }
+  ],
+  "note": "来源：runtime/mgcpacer.go、runtime/mgclimit.go@go1.26 与 calc/17.py"
+}

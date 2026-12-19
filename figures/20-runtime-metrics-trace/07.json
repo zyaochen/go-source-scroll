@@ -1,0 +1,71 @@
+{
+  "type": "log_tape",
+  "title": "30 秒 Trace 分解：STW 仅占 2.5%，长尾在协助与排队",
+  "subtitle": "32 次 STW 总时长仅 6.24 ms（0.021% 墙钟），单次 48.0 ms P99 请求的九成延迟来自并发期",
+  "badge": "卡顿指纹",
+  "panels": [
+    {
+      "label": "(a) 30 s Execution Trace 提取全部 32 次 STW：30 次 GC STW + 2 次非 GC STW（ReadMemStats / GoroutineProfile）",
+      "replicas": [
+        {
+          "label": "GC STW",
+          "role": "n=30 (15 轮)",
+          "icon": "clock",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "P50 0.11ms", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "P95 0.35ms", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "P99 1.20ms", "state": "pending"}
+          ]
+        },
+        {
+          "label": "非 GC STW",
+          "role": "n=2 (other)",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "Mem 0.40", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "GProf 0.80", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "总和 1.20", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "stopping 总和 3.26 ms、total 总和 6.24 ms（仅占 30 s 的 0.021%）；最大单次 1.20 ms 源自 stopping 0.90 ms"
+    },
+    {
+      "label": "(b) 同窗口 P99=48.0 ms 请求拆解：对比四类延迟指纹的指标入口与占比",
+      "replicas": [
+        {
+          "label": "P99 构成",
+          "role": "48.0 ms 总计",
+          "icon": "crash",
+          "tone": "red",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "Assist 24.3", "state": "conflict"},
+            {"idx": 2, "term": 2, "cmd": "Sched 18.5", "state": "conflict"},
+            {"idx": 3, "term": 3, "cmd": "User 4.0", "state": "committed"},
+            {"idx": 4, "term": 4, "cmd": "STW 1.2", "state": "committed"}
+          ]
+        },
+        {
+          "label": "占比与指标",
+          "role": "metrics 入口",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "50.6% assist", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "38.5% sched", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "8.3% user", "state": "committed"},
+            {"idx": 4, "term": 4, "cmd": "2.5% stw", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "Mark Assist (50.6%) + Sched Latency (38.5%) = 89.1%，单看 MemStats.PauseNs 会完全漏掉主因"
+    }
+  ],
+  "note": "来源：calc/20.py 30 s trace 算例与 Go 1.22+ /sched/pauses/*、/sched/latencies:seconds 指标语义。"
+}

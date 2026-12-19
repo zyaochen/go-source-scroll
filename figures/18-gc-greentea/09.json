@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "Go 1.25/1.26 该不该开或回退 Green Tea",
+  "subtitle": "先按版本定默认态，再用 gctrace=2 的单对象比例与真实尾延迟指标做定量裁决",
+  "badge": "选型决策",
+  "width": 1260,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "当前生产版本是 Go 1.25 还是 Go 1.26？"},
+    {"id": "q2", "kind": "question", "label": "GC CPU >5% 且 16–512 B 小对象占比高？"},
+    {"id": "o_stay25", "kind": "recommend", "label": "Go 1.25 保持默认 GC，待升 Go 1.26", "detail": "如 DoltHub 实测收益接近 0 时无需为实验开关承担变数", "tone": "amber"},
+    {"id": "o_optin25", "kind": "recommend", "label": "Go 1.25 灰度开启 greenteagc", "detail": "设 GOEXPERIMENT=greenteagc，稠密堆可降 10%–40% GC CPU", "tone": "blue"},
+    {"id": "q3", "kind": "question", "label": "Go 1.26 灰度后 P99 或 GC CPU 是否回归？"},
+    {"id": "o_keep26", "kind": "recommend", "label": "保持 Go 1.26 默认 Green Tea", "detail": "Ice Lake / Zen 4+ 自动叠 AVX-512 再省 ~10%，零开关成本", "tone": "green"},
+    {"id": "o_optout26", "kind": "antipattern", "label": "临时回退 nogreenteagc 并提 Issue", "detail": "设 GOEXPERIMENT=nogreenteagc 并抓 gctrace=2；预计 Go 1.27 移除", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "Go 1.25（实验期）", "tone": "amber"},
+    {"from": "q1", "to": "q3", "label": "Go 1.26（默认开启）", "tone": "blue"},
+    {"from": "q2", "to": "o_stay25", "label": "否（稀疏/大对象）", "tone": "amber"},
+    {"from": "q2", "to": "o_optin25", "label": "是（高分配稠密堆）", "tone": "blue"},
+    {"from": "q3", "to": "o_keep26", "label": "否（持平或下降）", "tone": "green"},
+    {"from": "q3", "to": "o_optout26", "label": "是（明确回归）", "tone": "red"}
+  ],
+  "note": "来源：go.dev/doc/go1.25、go.dev/doc/go1.26、golang/go#73581 与 DoltHub 实测报告"
+}

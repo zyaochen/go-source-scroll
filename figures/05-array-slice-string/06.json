@@ -1,0 +1,53 @@
+{
+  "type": "evolution_chain",
+  "title": "unsafe 零拷贝三代演进：从脆弱反射头到 Go 1.20 原语",
+  "subtitle": "告别 uintptr 逃逸盲区与布局强转，建立类型安全边界内的零拷贝转换接口",
+  "badge": "API 演进",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "Go 1.0–1.16",
+      "title": "reflect.SliceHeader 强转",
+      "problem": "string(b) 逃逸时每次都 mallocgc + memmove，百万次/秒转换压垮分配器",
+      "breakthrough": "借助 *reflect.StringHeader / *reflect.SliceHeader 共享底层指针跳过拷贝",
+      "new_pain": "Data 为 uintptr 不受 GC 追踪；值变量写法致悬空指针，*(*[]byte)(&s) 越界读 Cap",
+      "tone": "red"
+    },
+    {
+      "era": "Go 1.17",
+      "title": "unsafe.Slice 与数组指针转换",
+      "problem": "旧写法违反 unsafe.Pointer 规则且在 -d=checkptr 下频繁触发 fatal",
+      "breakthrough": "新增 unsafe.Add / unsafe.Slice(ptr, n) 与 (*[N]T)(s)，用类型化指针保活对象",
+      "new_pain": "缺少反向取指针原语与 string 构造器，string <-> []byte 仍无法完全脱离反射头",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.20–1.26",
+      "title": "unsafe.String / Data 闭环",
+      "problem": "社区仍广泛拷贝旧版 SliceHeader 模板，且 Go 1.21 正式废弃两类反射头",
+      "breakthrough": "Go 1.20 补齐 SliceData/String/StringData，strings.Builder.String() 全面改用新原语",
+      "new_pain": "只保活不防改写：修改传给 unsafe.String 的 []byte 会静默破坏字符串不可变性",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "[]byte → string（零拷贝）",
+      "detail": "unsafe.String(unsafe.SliceData(b), len(b))；调用方保证不再修改 b 底层字节",
+      "tone": "blue"
+    },
+    {
+      "title": "string → []byte（只读视图）",
+      "detail": "unsafe.Slice(unsafe.StringData(s), len(s))；写入常量区字节会触发 SIGSEGV",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "安全底线",
+      "text": "编译器对 m[string(b)]、string(b)==\"foo\" 与拼接已自动走 slicebytetostringtmp，无需手写 unsafe。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：unsafe/unsafe.go、reflect/value.go、strings/builder.go@go1.26 与 Go 1.17/1.20/1.21 Release Notes。"
+}

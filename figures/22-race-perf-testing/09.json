@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "并发缺陷、边界崩溃与时间抖动按症状选工具",
+  "subtitle": "按故障信号精准路由到对应检测工具，避免拿 -race 压满线上或拿 time.Sleep 写脆弱单测",
+  "badge": "工具选型",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "偶发数据损坏、map 并发写或无锁共享状态异常？"},
+    {"id": "o_race", "kind": "recommend", "label": "go test -race + GORACE 调优", "detail": "CI 与预发单实例压测开 TSan v3；history_size 调至 2–4 防缺栈", "tone": "red"},
+    {"id": "q2", "kind": "question", "label": "面对外部不可信字节流、解析器或编解码边界？"},
+    {"id": "o_fuzz", "kind": "recommend", "label": "go test -fuzz + OSS-Fuzz 持续模糊", "detail": "覆盖率引导变异 + 崩溃最小化，固化进 testdata/fuzz", "tone": "purple"},
+    {"id": "q3", "kind": "question", "label": "含定时器、超时或后台协程的并发单测忽快忽慢？"},
+    {"id": "o_sync", "kind": "recommend", "label": "testing/synctest 虚拟时钟泡泡", "detail": "Go 1.25+ synctest.Test + Wait，消除真实 sleep 抖动", "tone": "green"},
+    {"id": "o_bench", "kind": "recommend", "label": "for b.Loop() + benchstat + perf / -cover", "detail": "Go 1.26 B.Loop 一次爬坡配 Mann-Whitney U 检验；系统层下探看 perf", "tone": "blue"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：长生命周期协程带 -race 在循环里高频 defer", "detail": "每次 defer 留存 8 B 至协程退出；5,000 次/秒 12 小时即膨胀 1.61 GiB", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_race", "label": "是（并发竞态）", "tone": "red"},
+    {"from": "q1", "to": "q2", "label": "否", "tone": "blue"},
+    {"from": "q2", "to": "o_fuzz", "label": "是（不可信输入）", "tone": "purple"},
+    {"from": "q2", "to": "q3", "label": "否", "tone": "blue"},
+    {"from": "q3", "to": "o_sync", "label": "是（时序脆弱）", "tone": "green"},
+    {"from": "q3", "to": "o_bench", "label": "性能/覆盖评估", "tone": "blue"},
+    {"from": "o_race", "to": "warn", "label": "内存陷阱", "tone": "red"}
+  ],
+  "note": "来源：Go 1.25/1.26 release notes、Data Race Detector doc、calc/22.py 输出"
+}

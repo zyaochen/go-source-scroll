@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "append 扩容时序：容量满时分配圆整新块并整段搬迁",
+  "subtitle": "追踪一次越容 append 从 Go 1.26 32 B 栈缓冲溢出到堆上 growslice 的完整路径",
+  "badge": "扩容时序",
+  "width": 1120,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "caller", "label": "调用方 s", "role": "24 B 切片头", "tone": "blue", "icon": "crown"},
+    {"id": "stack", "label": "32 B 栈缓冲", "role": "Go 1.26 起步优化", "tone": "green", "icon": "clock"},
+    {"id": "grow", "label": "runtime.growslice", "role": "nextslicecap + 圆整", "tone": "amber", "icon": "server"},
+    {"id": "heap", "label": "mspan 堆底板", "role": "mallocgc + memmove", "tone": "purple", "icon": "server"}
+  ],
+  "events": [
+    {"node": "stack", "t": 2.3, "kind": "dot", "label": "第1–4次原地写入(0堆分配)", "tone": "green"},
+    {"node": "grow", "t": 4.8, "kind": "dot", "label": "nextslicecap→roundupsize", "tone": "amber"},
+    {"node": "heap", "t": 7.6, "kind": "dot", "label": "若含指针触发 bulkBarrier", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "caller", "to": "stack", "t1": 0.6, "t2": 1.6, "label": "append #1..4 (int64)", "mono": true, "tone": "green"},
+    {"from": "caller", "to": "grow", "t1": 3.8, "t2": 4.6, "label": "append #5 (len=5>cap=4)", "mono": true, "tone": "amber"},
+    {"from": "grow", "to": "heap", "t1": 5.3, "t2": 6.4, "label": "mallocgc(64 B, cap=8)", "mono": true, "tone": "purple"},
+    {"from": "stack", "to": "heap", "t1": 6.6, "t2": 7.5, "label": "memmove 旧 32 B", "mono": true, "tone": "blue"},
+    {"from": "grow", "to": "caller", "t1": 8.2, "t2": 9.2, "label": "返回新头 (newPtr, 5, 8)", "mono": true, "tone": "blue"}
+  ],
+  "callouts": [
+    {"node": "heap", "t": 5.0, "text": "未逃逸且 <=32 B 时跳过堆分配；逃逸返回前由 runtime.move2heap 一次性按精确长度拷入堆。", "side": "bottom", "tone": "green"}
+  ],
+  "note": "来源：runtime/slice.go@go1.26 与 go.dev/blog/allocation-optimizations（Keith Randall, 2026）。"
+}

@@ -1,0 +1,58 @@
+{
+  "type": "log_tape",
+  "title": "按对象随机跳页 vs 按 8 KiB Span 连续扫描",
+  "subtitle": "100 万 64 B 对象占 63.0 MiB（2.0x 32 MiB L3），局部性决定扫描循环停顿比例",
+  "badge": "内存访问剖面",
+  "panels": [
+    {
+      "label": "(a) Go 1.24 按对象图泛洪：LIFO workbuf 每弹 1 对象跳 3 条随机缓存行",
+      "replicas": [
+        {
+          "label": "Span #12",
+          "role": "64 B 槽",
+          "icon": "server",
+          "tone": "amber",
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "obj#4", "state": "conflict"},
+            {"idx": 2, "term": 1, "cmd": "空/白", "state": "uncommitted"},
+            {"idx": 3, "term": 1, "cmd": "obj#91", "state": "uncommitted"},
+            {"idx": 4, "term": 1, "cmd": "外置mspan", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "Span #7041",
+          "role": "跨页跳转",
+          "icon": "server",
+          "tone": "red",
+          "entries": [
+            {"idx": 1, "term": 2, "cmd": "obj#88", "state": "conflict"},
+            {"idx": 2, "term": 2, "cmd": "空/白", "state": "uncommitted"},
+            {"idx": 3, "term": 2, "cmd": "obj#19", "state": "uncommitted"},
+            {"idx": 4, "term": 2, "cmd": "外置gcBits", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "1,000,000 次出队平均每次触 3.00 条随机缓存行，32.0 ms cpu 耗时里超 35% 周期停等 DRAM"
+    },
+    {
+      "label": "(b) Go 1.26 Green Tea：8 KiB Span 末尾内联 128 B PtrMask + 128 B marks/scans，批量顺序扫",
+      "replicas": [
+        {
+          "label": "8 KiB Span",
+          "role": "7936 B 可用",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 64, "cmd": "obj0..31", "state": "committed"},
+            {"idx": 2, "term": 64, "cmd": "obj32..63", "state": "committed"},
+            {"idx": 3, "term": 128, "cmd": "PtrMask 128B", "state": "committed"},
+            {"idx": 4, "term": 128, "cmd": "InlineBits 128B", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "64 对象/页攒批使出队降至 15,625 次（降 64x），标量 24.0 ms（-25.0%），AVX-512 降至 21.6 ms（-32.5%）"
+    }
+  ],
+  "note": "来源：runtime/mgcmark_greenteagc.go@go1.26、golang/go#73581 与 calc/18.py"
+}

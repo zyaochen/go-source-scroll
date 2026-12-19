@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "同步原语选型：先分共享状态、初始化还是对象复用",
+  "subtitle": "按并发语义逐层收敛，避免在短临界区滥用 RWMutex 或把 Pool 当有界连接池",
+  "badge": "选型决策",
+  "width": 1160,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "目标是临时对象复用（降分配）还是并发状态同步？"},
+    {"id": "o_pool", "kind": "recommend", "label": "sync.Pool（加容量熔断上限）", "detail": "热路径同构临时缓冲，Put 前 Reset 并丢弃超 64 KiB 大对象", "tone": "purple"},
+    {"id": "q2", "kind": "question", "label": "是否只需单次懒初始化或纯标量/指针替换？"},
+    {"id": "o_atomic", "kind": "recommend", "label": "sync/atomic 或 sync.OnceValue", "detail": "单字段计数/配置指针用 atomic.Int64/Pointer[T]；单次初始化用 OnceValue", "tone": "green"},
+    {"id": "q3", "kind": "question", "label": "是否高核读多写少且键集稳定（或临界区较长）？"},
+    {"id": "o_mutex", "kind": "recommend", "label": "sync.Mutex（必要时分片）", "detail": "短临界区首选；高并发单锁超 1.0 ms 竞争则按 key 分片消争用", "tone": "blue"},
+    {"id": "o_rw", "kind": "recommend", "label": "sync.RWMutex 或 sync.Map", "detail": "写少读长用 RWMutex（禁递归 RLock）；稳定键高核读用 sync.Map（见 GS-06）", "tone": "amber"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：用 sync.Pool 存数据库连接或无上限 []byte", "detail": "Pool 会被 GC 静默清空导致连接泄漏，大切片则把堆钉死在峰值", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_pool", "label": "临时对象复用", "tone": "purple"},
+    {"from": "q1", "to": "q2", "label": "共享状态同步", "tone": "blue"},
+    {"from": "q2", "to": "o_atomic", "label": "单次/单字", "tone": "green"},
+    {"from": "q2", "to": "q3", "label": "多字段不变量", "tone": "blue"},
+    {"from": "q3", "to": "o_mutex", "label": "写较多或临界区短", "tone": "blue"},
+    {"from": "q3", "to": "o_rw", "label": "读远多于写", "tone": "amber"},
+    {"from": "o_pool", "to": "warn", "label": "误用警示", "tone": "red"}
+  ],
+  "note": "来源：Go 1.26 sync / sync/atomic 源码与 GS-06（sync.Map）/ GS-22（race）分工边界"
+}

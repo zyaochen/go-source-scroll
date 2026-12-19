@@ -1,0 +1,53 @@
+{
+  "type": "evolution_chain",
+  "title": "Go GC 演进：从降停顿转向改局部性与免回收",
+  "subtitle": "停顿压进 0.1 ms 后，优化重心转向扫描缓存局部性、低成本清理与绕过分配",
+  "badge": "演进链",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "Go 1.5–1.8",
+      "title": "三色并发与混合写屏障",
+      "problem": "全堆 STW 达百毫秒，栈重扫随协程数线性膨胀",
+      "breakthrough": "并发标记配混合写屏障，STW 压至 0.1 ms 以下",
+      "new_pain": "按对象随机图泛洪，扫描循环超 35% 周期停等内存",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.18–1.24",
+      "title": "Pacer 软上限与 Weak/Cleanup",
+      "problem": "容器 OOM、协助尾延迟与 SetFinalizer 双周期泄漏",
+      "breakthrough": "GOMEMLIMIT 与 50% 漏桶防爆，Go 1.24 上线 weak 与 AddCleanup",
+      "new_pain": "核数大增与 NUMA 加剧随机指针追逐的带宽瓶颈",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.25–1.26",
+      "title": "Green Tea 按 Span 扫描与 SIMD",
+      "problem": "单对象工作队列失局部性，难用硬件宽向量指令",
+      "breakthrough": "8 KiB Span 内联双位图 + FIFO 攒批 + AVX-512，GC 降 10%–40%",
+      "new_pain": "稀疏热切换树难攒批，需靠单对象快路径守住底线",
+      "tone": "blue"
+    }
+  ],
+  "branches": [
+    {
+      "title": "搁置分支：ROC 与分代 GC",
+      "detail": "常驻写屏障令编译器慢 30%–50%，与值语义逃逸分析收益互相抵消",
+      "tone": "red"
+    },
+    {
+      "title": "未来分支：Memory Regions 与 runtime.freegc",
+      "detail": "取代无限期搁置的 arena，用隐式作用域与编译器分析提前释放短命对象",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "设计取舍",
+      "text": "Go 宁可放弃分代搬移，也要保住非标记期零写屏障、非压缩与简单 API。",
+      "tone": "purple"
+    }
+  ],
+  "note": "来源：go.dev/blog/ismmkeynote、go.dev/blog/greenteagc、go.dev/doc/go1.26 与 #70257/#74299"
+}

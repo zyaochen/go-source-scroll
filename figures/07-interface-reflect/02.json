@@ -1,0 +1,68 @@
+{
+  "type": "log_tape",
+  "title": "eface 与 iface 双字剖面：16 字节封装类型与数据",
+  "subtitle": "空接口 any 直指 48 B abi.Type，非空接口多一层 itab 方法表；指针类值走 TFlagDirectIface 零复制直存",
+  "badge": "双字剖面",
+  "width": 1160,
+  "panels": [
+    {
+      "label": "(a) eface（空接口 any，16 B）与 iface（非空接口，16 B）：64 位下严格占两字",
+      "replicas": [
+        {
+          "label": "eface (16 B)",
+          "role": "any / interface{}",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "_type *abi.Type", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "data unsafe.Pointer", "state": "committed"}
+          ]
+        },
+        {
+          "label": "iface (16 B)",
+          "role": "含方法接口",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "tab *abi.ITab", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "data unsafe.Pointer", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "只有两字皆为 nil 接口才等于 nil；若 _type/tab 非空而 data==nil，即触发 typed-nil 陷阱（err != nil 为真）"
+    },
+    {
+      "label": "(b) data 指针的三种落点：TFlagDirectIface 直存 vs 静态零分配池 vs convT 堆装箱",
+      "replicas": [
+        {
+          "label": "直存 / 静态池",
+          "role": "0 allocs/op",
+          "icon": "bolt",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "*T / map / chan", "state": "committed"},
+            {"idx": 2, "term": 0, "cmd": "0..255 静态池", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "\"\" -> zeroVal", "state": "committed"}
+          ]
+        },
+        {
+          "label": "convT 堆装箱",
+          "role": "逃逸 1 alloc/op",
+          "icon": "crash",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "1024 -> convT64", "state": "conflict"},
+            {"idx": 2, "term": 32, "cmd": "32B -> convTnoptr", "state": "conflict"},
+            {"idx": 3, "term": 16, "cmd": "string -> convTstr", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "staticuint64s 占 2,048 B 只读段，掩盖了 0..255 的装箱分配；一旦值越过 255 且逃逸立刻走 mallocgc"
+    }
+  ],
+  "note": "来源：runtime/runtime2.go、internal/abi/{iface,type}.go 与 runtime/iface.go@go1.26.1"
+}

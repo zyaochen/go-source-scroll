@@ -1,0 +1,49 @@
+{
+  "type": "matrix_diff",
+  "title": "连续栈兼顾 2 KiB 起步与零热分裂",
+  "subtitle": "横向对比 Go 1.3 前分段栈、Go 1.4+ 连续栈与 Linux OS 线程栈的容量、扩缩与并发代价",
+  "badge": "三路对照",
+  "width": 1140,
+  "name_col_width": 184,
+  "name_col_title": "栈模型",
+  "columns": ["初始大小与十万并发", "扩容与收缩机制", "最大短板 / 风险", "适用边界"],
+  "rows": [
+    {
+      "name": "分段栈",
+      "subtitle": "Go 1.0–1.2",
+      "badge": "已淘汰",
+      "tone": "slate",
+      "cells": [
+        "4 KiB（1.2 升 8 KiB）；10 万协程约 781.3 MiB",
+        "溢出挂新段链；返回立即 lessstack 释放",
+        "热分裂：循环跨边界反复分配释放慢 4.27×",
+        "历史方案，Go 1.4 彻底移除"
+      ]
+    },
+    {
+      "name": "连续栈",
+      "subtitle": "Go 1.4–1.26",
+      "badge": "现行默认",
+      "tone": "blue",
+      "cells": [
+        "2 KiB 起（1.19 自适应）；10 万协程仅 195.3 MiB",
+        "溢出翻倍拷贝 + 改指针；GC 扫描 <25% 减半",
+        "单次复制需遍历调址；双峰负载易反复扩栈",
+        "全部用户 goroutine，上限 512 MiB（<1 GB）"
+      ]
+    },
+    {
+      "name": "OS 线程栈",
+      "subtitle": "Linux pthread",
+      "badge": "固定虚拟区",
+      "tone": "amber",
+      "cells": [
+        "默认 8 MiB 虚拟区；10 万线程占 781.3 GiB 虚址",
+        "缺页按需提交物理页；触底护页直接 SIGSEGV",
+        "永不收缩、跨线程切换重、难以支撑十万并发",
+        "cgo 外部 C 代码与 OS 原生线程（M/g0）"
+      ]
+    }
+  ],
+  "note": "来源：Contiguous Stacks (2013)、runtime/stack.go@go1.26 与 calc/19.py"
+}

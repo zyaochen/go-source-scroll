@@ -1,0 +1,73 @@
+{
+  "type": "matrix_diff",
+  "title": "百万次热循环 defer 开销与退化场景对照",
+  "subtitle": "开放编码把百万次静态 defer 从 50.00 ms 压至 5.60 ms，但把 defer 写进循环体仍会退回堆分配并扣留资源",
+  "badge": "成本对照",
+  "width": 1140,
+  "name_col_width": 208,
+  "name_col_title": "实现机制 / 版本",
+  "columns": ["单次耗时", "100 万次总耗时", "1,000 万次/秒核耗", "资源与退化边界"],
+  "rows": [
+    {
+      "name": "Go 1.12 堆分配",
+      "subtitle": "runtime.deferproc",
+      "badge": "1.0x 基线",
+      "tone": "slate",
+      "cells": [
+        "50.0 ns/op",
+        "50.00 ms",
+        "0.500 核",
+        "48 B _defer + 参数走堆池与 deferreturn"
+      ]
+    },
+    {
+      "name": "Go 1.13 栈分配",
+      "subtitle": "deferprocStack",
+      "badge": "提速 29.2%",
+      "tone": "amber",
+      "cells": [
+        "35.4 ns/op",
+        "35.40 ms",
+        "0.354 核",
+        "覆盖 363/370 静态点；仍挂链阻断内联"
+      ]
+    },
+    {
+      "name": "Go 1.14+ 开放编码",
+      "subtitle": "open-coded inline",
+      "badge": "快 8.9 倍",
+      "tone": "blue",
+      "cells": [
+        "5.6 ns/op",
+        "5.60 ms",
+        "0.056 核",
+        "纯开销仅 1.2 ns；限 <=8 个且 Def*Ret<=15"
+      ]
+    },
+    {
+      "name": "直接调用（无 defer）",
+      "subtitle": "direct call",
+      "badge": "理论下限",
+      "tone": "green",
+      "cells": [
+        "4.4 ns/op",
+        "4.40 ms",
+        "0.044 核",
+        "遇 panic 会漏释放锁或句柄，维护成本高"
+      ]
+    },
+    {
+      "name": "反模式：循环体内 defer",
+      "subtitle": "EscHeap 退化",
+      "badge": "泄漏风险",
+      "tone": "red",
+      "cells": [
+        "退回堆链分配",
+        "100 万次滞留 61.04 MiB",
+        "62,498 次中心锁刷池",
+        "1,019 次循环即撞穿 Linux 1,024 FD 上限"
+      ]
+    }
+  ],
+  "note": "来源：Proposal #34481 基准、runtime/panic.go@go1.26、calc/08.py 复算"
+}

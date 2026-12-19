@@ -1,0 +1,53 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 接口与反射演化：从强制逃逸到内联缓存与泛型桥接",
+  "subtitle": "十六年里接口双字布局未变，运行时靠泛型、PGO 去虚化、内联断言缓存与零装箱反射逐层削减开销",
+  "badge": "演进链",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "Go 1.0–1.17",
+      "title": "双字接口 + 强制逃逸反射",
+      "problem": "隐式接口需动态算方法表，反射指针需保护运行时安全",
+      "breakthrough": "16 B eface/iface + itabTable 二次探测 + staticuint64s 静态池",
+      "new_pain": "reflect.ValueOf 强制 escapes(i) 上堆，接口断言每次查全局表",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.18–1.21",
+      "title": "泛型落地 + PGO 去虚化 + 栈反射",
+      "problem": "容器与热循环为复用被迫走 any 装箱或接口间接调用",
+      "breakthrough": "GCShape 泛型消去 any 断言；Go 1.21 取消 ValueOf 强制逃逸并加 PGO 去虚化",
+      "new_pain": "接口转接口仍走 runtime.getitab，v.Interface().(T) 仍会装箱复制",
+      "tone": "teal"
+    },
+    {
+      "era": "Go 1.22–1.26",
+      "title": "内联断言缓存 + 泛型反射 API",
+      "problem": "动态断言热点与反射提取仍有额外运行时跳转与堆分配",
+      "breakthrough": "Go 1.22 TypeAssertCache / TypeFor / PGO 提速 2–14%；Go 1.25 TypeAssert 零分配",
+      "new_pain": "reflect.Value.Call 有返回值仍堆分配帧；MethodByName 仍默认禁链接器 DCE",
+      "tone": "blue"
+    }
+  ],
+  "branches": [
+    {
+      "title": "动态派发收口路线（Go 1.21–1.22）",
+      "detail": "PGO 交错去虚化与内联，TypeAssertCache 把热路径断言压到 1.80 ns/op",
+      "tone": "green"
+    },
+    {
+      "title": "反射零分配路线（Go 1.21–1.26）",
+      "detail": "ValueOf 可留栈，TypeFor/TypeAssert 消去装箱，Go 1.26 补 Fields/Methods 迭代器",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "来源核对",
+      "text": "版次节点核对自 Go 1.18 / 1.21 / 1.22 / 1.25 / 1.26 Release Notes 与 runtime/iface.go@go1.26.1。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：go.dev/doc/go1.18..go1.26、runtime/iface.go@go1.26.1 与 reflect/value.go@go1.26.1"
+}

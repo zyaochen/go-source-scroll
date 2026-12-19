@@ -1,0 +1,33 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "GC 视野下的切片对象图：scan 逐指针追扫，noscan 整块跳过",
+  "subtitle": "同样存 100 万条 32 B 数据，[]string 牵出 100 万根指针进入标记队列，[]byte 零内部指针",
+  "badge": "GC 对象图",
+  "body_height": 470,
+  "nodes": [
+    {"id": "root", "label": "GC 根集合", "tag": "栈/全局头", "angle": -90, "tone": "purple", "icon": "crown"},
+    {"id": "s_str", "label": "[]string 头数组", "tag": "15.26 MiB scan", "angle": -18, "tone": "red", "icon": "server"},
+    {"id": "s_obj", "label": "100 万串底板", "tag": "30.52 MiB 散堆", "angle": 54, "tone": "red", "icon": "server"},
+    {"id": "s_byte", "label": "[]byte 连续池", "tag": "30.52 MiB noscan", "angle": 126, "tone": "green", "icon": "server"},
+    {"id": "s_idx", "label": "[]uint32 偏移", "tag": "3.81 MiB noscan", "angle": 198, "tone": "green", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "scan 标记热区（100 万指针）", "members": ["root", "s_str", "s_obj"], "tone": "red"},
+    {"label": "noscan 豁免区（0 内部指针）", "members": ["root", "s_byte", "s_idx"], "tone": "green"}
+  ],
+  "edges": [
+    {"from": "root", "to": "s_str", "label": "入队扫描", "tone": "red", "curve": 14},
+    {"from": "s_str", "to": "s_obj", "label": "追扫 100 万指针", "tone": "red", "curve": 16},
+    {"from": "root", "to": "s_byte", "label": "置黑即止", "tone": "green", "dashed": true, "curve": -16},
+    {"from": "root", "to": "s_idx", "label": "置黑即止", "tone": "green", "dashed": true, "curve": 14}
+  ],
+  "side_notes": [
+    {
+      "title": "扫描量对比（100 万条）",
+      "text": "[]string 共 1,000,001 个堆对象、每轮 GC 追扫 100 万指针（估约 15.0 ms）；[]byte+[]uint32 仅 2 对象、0 内部指针，还省 25.0% 内存。",
+      "tone": "green"
+    }
+  ],
+  "note": "来源：calc/05.py 输出与 runtime/mgc.go（noscan span 机制）@go1.26。"
+}

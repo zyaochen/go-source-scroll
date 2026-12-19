@@ -1,0 +1,108 @@
+{
+  "type": "state_machine",
+  "title": "源码经四层中间表示从字节流走向目标指令",
+  "subtitle": "cmd/compile 在 syntax、types2/Unified IR、ir.Node 与 ssa.Func 四道边界之间逐层降维",
+  "badge": "表示流转",
+  "width": 1140,
+  "row_height": 175,
+  "states": [
+    {
+      "id": "src",
+      "label": ".go 源码字节流",
+      "sub": "UTF-8 文本；尚未插入隐式分号",
+      "row": 0,
+      "col": 0,
+      "tone": "slate",
+      "icon": "server"
+    },
+    {
+      "id": "syn",
+      "label": "syntax.File",
+      "sub": "手写词法/递归下降；不含注释保真",
+      "row": 0,
+      "col": 1,
+      "tone": "amber",
+      "icon": "bolt"
+    },
+    {
+      "id": "t2",
+      "label": "types2 + Unified IR",
+      "sub": "名字决议、类型检查与索引化序列化",
+      "row": 0,
+      "col": 2,
+      "tone": "purple",
+      "icon": "crown"
+    },
+    {
+      "id": "ir",
+      "label": "ir.Node 树",
+      "sub": "内联、去虚拟化、逃逸与 walk 脱糖",
+      "row": 1,
+      "col": 2,
+      "tone": "blue",
+      "icon": "server"
+    },
+    {
+      "id": "ssa",
+      "label": "ssa.Func (CFG)",
+      "sub": "57 个 pass：通用优化 → lower → 寄存器分配",
+      "row": 1,
+      "col": 1,
+      "tone": "blue",
+      "icon": "bolt"
+    },
+    {
+      "id": "obj",
+      "label": "obj.Prog 目标文件",
+      "sub": "经 cmd/internal/obj 写机器码与导出数据",
+      "row": 1,
+      "col": 0,
+      "tone": "green",
+      "icon": "server"
+    }
+  ],
+  "transitions": [
+    {
+      "from": "src",
+      "to": "syn",
+      "label": "syntax.Parse",
+      "tone": "amber",
+      "curve": -22
+    },
+    {
+      "from": "syn",
+      "to": "t2",
+      "label": "types2.Check + pkgWriter",
+      "tone": "purple",
+      "curve": -22
+    },
+    {
+      "from": "t2",
+      "to": "ir",
+      "label": "pkgReader 懒解码",
+      "tone": "blue",
+      "curve": 40
+    },
+    {
+      "from": "ir",
+      "to": "ssa",
+      "label": "walk + ssagen.BuildSSA",
+      "tone": "blue",
+      "curve": 22
+    },
+    {
+      "from": "ssa",
+      "to": "obj",
+      "label": "genssa + dumpobj",
+      "tone": "green",
+      "curve": 22
+    }
+  ],
+  "guards_title": "前端到 SSA 的三条架构守卫（cmd/compile/README.md）",
+  "guards": [
+    "两套前端解耦：工具生态走 go/parser + go/ast，编译器本体走 internal/syntax + internal/types2",
+    "单向降维：walk 消除 map/chan/switch 高级语法后才交棒 ssagen，SSA 内不存在变量作用域概念",
+    "内存偏序显式化：SSA 用 InitMem 与 Store <mem> 串行化副作用，禁止优化 pass 违背内存依赖链"
+  ],
+  "note": "来源：cmd/compile/README.md 与 cmd/compile/internal/ssa/README.md@go1.26"
+}

@@ -1,0 +1,25 @@
+{
+  "type": "state_machine",
+  "title": "channel 从开放进入关闭后不可写但可排空",
+  "subtitle": "nil 永久阻塞，close 是单向不可逆跃迁，已关闭且缓冲非空时仍按 FIFO 返回剩余元素",
+  "badge": "生命周期",
+  "row_height": 172,
+  "states": [
+    {"id": "nil", "label": "Nil Channel", "sub": "未 make 赋值：收发永久阻塞", "row": 0, "col": 0, "tone": "slate", "icon": "zzz"},
+    {"id": "open", "label": "Open (closed=0)", "sub": "正常收发、缓冲入队与直接传递", "row": 0, "col": 1, "tone": "blue", "icon": "server"},
+    {"id": "drain", "label": "Closed 非空", "sub": "closed=1 且 qcount>0：可读余量", "row": 1, "col": 1, "tone": "amber", "icon": "clock"},
+    {"id": "empty", "label": "Closed 已空", "sub": "closed=1 且 qcount=0：立即返零值", "row": 1, "col": 0, "tone": "green", "icon": "crown"}
+  ],
+  "transitions": [
+    {"from": "nil", "to": "open", "label": "make(chan T, cap)", "tone": "blue", "curve": -18},
+    {"from": "open", "to": "drain", "label": "close(c) 且 qcount>0", "tone": "amber", "curve": 28},
+    {"from": "open", "to": "empty", "label": "close(c) 且 qcount=0", "tone": "green", "curve": -22},
+    {"from": "drain", "to": "empty", "label": "读尽全部缓冲元素", "tone": "green", "curve": 20}
+  ],
+  "guards_title": "Panic 红线（不可恢复状态操作）",
+  "guards": [
+    "对 nil channel 调用 close(c) 触发 panic（close of nil channel）",
+    "对已关闭 channel 再次 close(c) 或发送 c <- v 触发 panic；closechan 会唤醒 sendq 中全部发送者各自 panic"
+  ],
+  "note": "来源：Go Language Specification 与 runtime/chan.go closechan()@go1.26.1"
+}

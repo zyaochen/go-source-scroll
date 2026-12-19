@@ -1,0 +1,64 @@
+{
+  "type": "log_tape",
+  "title": "单页 mspan 按 size class 切片并配双位图管理",
+  "subtitle": "以 class 5（48 B/槽，1 页 = 8,192 B，170 槽 + 32 B 尾浪费）为例拆解槽位与位图",
+  "badge": "数据结构剖面",
+  "panels": [
+    {
+      "label": "(a) 8,192 B mspan 连续页切成 170 个 48 B 槽位（末尾 32 B 尾浪费）",
+      "replicas": [
+        {
+          "label": "mspan 页体",
+          "role": "class 5 / 48 B",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 0, "term": 48, "cmd": "已分配", "state": "committed"},
+            {"idx": 1, "term": 48, "cmd": "已分配", "state": "committed"},
+            {"idx": 2, "term": 48, "cmd": "已分配", "state": "committed"},
+            {"idx": 3, "term": 48, "cmd": "freeindex", "state": "pending"},
+            {"idx": 169, "term": 48, "cmd": "末槽位", "state": "pending"},
+            {"idx": 170, "term": 32, "cmd": "尾浪费 32 B", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "33 B 对象落入 48 B 槽：槽内浪费 15 B，再摊 32/170 B 尾浪费，等效占 48.2 B（浪费 31.5%）"
+    },
+    {
+      "label": "(b) 位图分工：allocBits 管本轮分配，allocCache 存 64 位反码供 TZCNT 查零",
+      "replicas": [
+        {
+          "label": "allocBits",
+          "role": "1=已用 0=空",
+          "icon": "crown",
+          "tone": "teal",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "bit=1", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "bit=1", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "bit=1", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "bit=0(空)", "state": "pending"},
+            {"idx": 4, "term": 1, "cmd": "bit=1", "state": "committed"}
+          ]
+        },
+        {
+          "label": "gcmarkBits",
+          "role": "清扫后接替 allocBits",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "存活", "state": "committed"},
+            {"idx": 1, "term": 0, "cmd": "待回收", "state": "conflict"},
+            {"idx": 2, "term": 1, "cmd": "存活", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "空槽", "state": "pending"},
+            {"idx": 4, "term": 1, "cmd": "存活", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "nextFreeFast 对 allocCache（allocBits 反码）执行 TrailingZeros64，O(1) 定位下一空槽"
+    }
+  ],
+  "note": "来源：runtime/mheap.go、malloc.go、internal/runtime/gc/sizeclasses.go@go1.26 与 calc/16.py"
+}

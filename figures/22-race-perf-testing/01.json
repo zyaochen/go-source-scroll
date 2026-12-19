@@ -1,0 +1,53 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 测试与检测工具链从 TSan v2 演进到泡泡时钟",
+  "subtitle": "从 Go 1.1 集成竞态检测与覆盖率，到 Go 1.18–1.26 补齐原生 Fuzz、TSan v3、B.Loop 与 synctest",
+  "badge": "演进链",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "Go 1.1–1.7",
+      "title": "TSan v2、AST 覆盖与帧指针",
+      "problem": "并发数据竞态难复现，早期二进制缺帧指针难以衔接 Linux perf",
+      "breakthrough": "Go 1.1 集成 TSan v2 与 -cover（约 3% 开销）；Go 1.7 默认开启 amd64 帧指针",
+      "new_pain": "TSan v2 存在 8,128 协程硬上限，影子内存占 4× 堆空间",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.18–1.20",
+      "title": "原生 Fuzz、TSan v3 与集成覆盖",
+      "problem": "单元测试难以触达畸形输入边界，集成测试无法采集跨进程覆盖率",
+      "breakthrough": "Go 1.18 落地 8 位边计数 Fuzz；Go 1.19 升 TSan v3 内存减半并取消协程上限；Go 1.20 支持 go build -cover",
+      "new_pain": "b.N 基准易受死代码消除与重复 setup 干扰，含 sleep 的并发测试依然脆弱",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.24–1.26",
+      "title": "B.Loop 防消除与 synctest 泡泡",
+      "problem": "真实时钟测试既慢又不稳；Go 1.24 初版 B.Loop 曾阻止循环体内联",
+      "breakthrough": "Go 1.25 正式发布 testing/synctest 虚拟时钟；Go 1.26 修复 B.Loop 内联并扩展 riscv64 竞态检测",
+      "new_pain": "外部网络与非泡泡协程仍属非持久阻塞，需配合假网络或隔离边界使用",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "CI 日常防线",
+      "detail": "单元测试默认叠加 go test -race 与 synctest，在合并前拦截数据竞态与时序抖动",
+      "tone": "teal"
+    },
+    {
+      "title": "深度压测与安全审计",
+      "detail": "解析器跑 go test -fuzz，集成集群开 go build -cover，性能回归用 B.Loop + benchstat + perf",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "口径基线",
+      "text": "以 Go 1.26 为当前基线：TSan v3 覆盖除 windows/amd64 与 openbsd/amd64 外全部支持平台。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Go 1.1 / 1.7 / 1.18 / 1.19 / 1.20 / 1.24 / 1.25 / 1.26 release notes"
+}

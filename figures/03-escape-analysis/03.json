@@ -1,0 +1,28 @@
+{
+  "type": "state_machine",
+  "title": "location 四属性流转：负权边命中汇点即上堆",
+  "subtitle": "escape/graph.go 与 solve.go 用 Bellman-Ford（下界 0）反向传播四组 locAttr 位标与四类特殊汇点",
+  "badge": "逃逸图状态机",
+  "width": 1140,
+  "row_height": 174,
+  "states": [
+    {"id": "stack", "label": "栈候选 (EscNone)", "sub": "attrs=0，仅本帧短命使用", "row": 0, "col": 0, "tone": "green", "icon": "server"},
+    {"id": "persist", "label": "跨语句持久 (attrPersists)", "sub": "非瞬态，不可语句结束即复用", "row": 0, "col": 1, "tone": "amber", "icon": "clock"},
+    {"id": "heap", "label": "堆逃逸 (attrEscapes)", "sub": "置 EscHeap，置满四属性并广播", "row": 0, "col": 2, "tone": "red", "icon": "crash"},
+    {"id": "mut", "label": "写/调汇点 (Mutates/Calls)", "sub": "mutatorLoc / calleeLoc 判定只读与闭包", "row": 1, "col": 1, "tone": "blue", "icon": "bolt"}
+  ],
+  "transitions": [
+    {"from": "stack", "to": "persist", "label": "derefs < 0 流向持久目标", "tone": "amber", "curve": -16},
+    {"from": "persist", "to": "heap", "label": "outlives(root, l) 为真", "tone": "red", "curve": -16},
+    {"from": "stack", "to": "heap", "label": "超 64/128 KiB 或流向 heapLoc", "tone": "red", "curve": -54},
+    {"from": "stack", "to": "mut", "label": "derefs == 0 触达写/间接调用", "tone": "blue", "curve": 22},
+    {"from": "mut", "to": "heap", "label": "闭包结果丢失触发重流", "tone": "red", "style": "dashed", "curve": 24}
+  ],
+  "guards_title": "图求解不变式（escape/escape.go & solve.go）",
+  "guards": [
+    "边权 derefs = 解引用数 - 取址数（p=&q 为 -1，p=q 为 0，p=*q 为 +1），最小不低于 -1，路径中遇 <0 置 addressOf 后钳位回 0",
+    "两条安全底线：(1) 堆内绝不存指向栈对象的指针；(2) 指向栈对象的指针绝不长于该栈帧或循环迭代寿命",
+    "跨函数摘要 leaks [8]uint8：槽 0..2 记 heap/mutator/callee，槽 3..7 记前 5 个返回值流，超 5 个退化为 AddHeap"
+  ],
+  "note": "来源：cmd/compile/internal/escape/{graph,leaks,solve}.go@go1.26.1。"
+}

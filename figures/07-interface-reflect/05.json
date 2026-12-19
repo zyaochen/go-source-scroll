@@ -1,0 +1,33 @@
+{
+  "type": "state_machine",
+  "title": "类型断言状态机：四级路径从指针比对落到慢建表",
+  "subtitle": "具体类型断言只需 1 次指针比较（0.50 ns），接口转接口依次穿过内联缓存、全局表与慢路径建表",
+  "badge": "状态流转",
+  "width": 1120,
+  "row_height": 150,
+  "states": [
+    {"id": "entry", "label": "断言入口", "sub": "x.(T) 或 x.(I)", "row": 0, "col": 0, "tone": "ink", "icon": "bolt"},
+    {"id": "tacache", "label": "TypeAssertCache", "sub": "1.80 ns · Go 1.22 内联", "row": 0, "col": 1, "tone": "blue", "icon": "bolt"},
+    {"id": "getitab", "label": "全局 itabTable", "sub": "12.00 ns · 无锁探测", "row": 0, "col": 2, "tone": "teal", "icon": "server"},
+    {"id": "concrete", "label": "具体类型快路径", "sub": "0.50 ns · 1 次指针比对", "row": 1, "col": 0, "tone": "green", "icon": "crown"},
+    {"id": "fail", "label": "断言失败", "sub": "ok=false 或 panic", "row": 1, "col": 1, "tone": "red", "icon": "crash"},
+    {"id": "slow", "label": "itabLock + itabInit", "sub": "200.00 ns · 首次冷建表", "row": 1, "col": 2, "tone": "amber", "icon": "clock"}
+  ],
+  "transitions": [
+    {"from": "entry", "to": "concrete", "label": "T 为具体类型", "tone": "green"},
+    {"from": "entry", "to": "tacache", "label": "I 为非空接口", "tone": "blue"},
+    {"from": "entry", "to": "fail", "label": "x==nil", "tone": "red", "dashed": true},
+    {"from": "concrete", "to": "fail", "label": "tab/type 不等", "tone": "red", "dashed": true},
+    {"from": "tacache", "to": "getitab", "label": "缓存未命中", "tone": "teal"},
+    {"from": "getitab", "to": "slow", "label": "全局表无此对", "tone": "amber"},
+    {"from": "slow", "to": "getitab", "label": "写表 + 1/1024 填缓存", "tone": "purple", "dashed": true, "curve": 0.35},
+    {"from": "slow", "to": "fail", "label": "Fun[0]==0 未实现", "tone": "red"}
+  ],
+  "guards_title": "类型断言四级代价与安全守卫（100M 次算例，3.0 GHz 参考核）",
+  "guards": [
+    "具体类型断言 i.(*Impl) 100M 次仅 50.0 ms；Go 1.22 TypeAssertCache 命中 180.0 ms（3.6x）；无缓存走 getitab 达 1,200.0 ms（24.0x）",
+    "TypeAssertCache 采用 1/1024 概率触发更新并随 Mask 翻倍稀释，1 个动态类型期望 1,024 次预热（P95 约 3,067 次），避免冷断言浪费堆内存",
+    "未带 ok 的断言遇 x==nil 或 Fun[0]==0 直接 panic(&TypeAssertionError{...})；带 ok 的负结果会被缓存在 itabTable 避免重复归并"
+  ],
+  "note": "来源：runtime/iface.go@go1.26.1、internal/abi/switch.go 与 calc/07.py"
+}

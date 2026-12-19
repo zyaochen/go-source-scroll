@@ -1,0 +1,34 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "sysmon、netpoller 与 forcegc 三支撑守护拓扑",
+  "subtitle": "三大常驻守护协同维护调度公平、网络唤醒与内存回收，共同绕开业务协程饥饿",
+  "badge": "守护拓扑",
+  "body_height": 470,
+  "nodes": [
+    {"id": "sysmon", "label": "sysmon", "tag": "无 P 线程 20µs–10ms", "angle": -90, "tone": "blue", "icon": "clock"},
+    {"id": "netpoll", "label": "netpoller", "tag": "epoll/kqueue/IOCP", "angle": -18, "tone": "purple", "icon": "server"},
+    {"id": "sched", "label": "sched / allp", "tag": "runnext + 61 轮公平", "angle": 54, "tone": "green", "icon": "crown"},
+    {"id": "forcegc", "label": "forcegc", "tag": "120 s 强制触发 GC", "angle": 126, "tone": "amber", "icon": "server"},
+    {"id": "scav", "label": "scavenger", "tag": "后台归还空闲页", "angle": 198, "tone": "teal", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "调度与 I/O 保活环", "members": ["sysmon", "netpoll", "sched"], "tone": "blue"},
+    {"label": "内存回收兜底环", "members": ["sysmon", "forcegc", "scav"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "sysmon", "to": "netpoll", "label": ">10 ms 未轮询兜底", "tone": "purple", "curve": 14},
+    {"from": "sysmon", "to": "sched", "label": "10 ms 抢占 / retake", "tone": "blue", "curve": -16},
+    {"from": "netpoll", "to": "sched", "label": "injectglist 唤醒 P", "tone": "green", "curve": 16},
+    {"from": "sysmon", "to": "forcegc", "label": "满 120 s 推入运行", "tone": "amber", "curve": -14},
+    {"from": "sysmon", "to": "scav", "label": "按需唤醒归还页", "tone": "teal", "dashed": true, "curve": 14}
+  ],
+  "side_notes": [
+    {
+      "title": "三守护分工",
+      "text": "sysmon 不绑 P 但负责驱动全局时钟与巡检；netpoller 把阻塞 I/O 转为 _Gwaiting；forcegc 与 scavenger 以普通 G 形态受 sysmon 唤醒，避免空闲服务长期滞留堆内存。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：runtime/proc.go sysmon()/injectglist()@go1.26.1。"
+}

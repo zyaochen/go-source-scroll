@@ -1,0 +1,23 @@
+{
+  "type": "decision_tree",
+  "title": "先定 GOMEMLIMIT 防 OOM，再调 GOGC",
+  "subtitle": "把容器硬上限翻译成 Go 运行时软内存预算，再按业务延迟与吞吐权衡 GC 频率",
+  "badge": "调优决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "是否运行在独占内存上限的容器内？"},
+    {"id": "o_nomem", "kind": "recommend", "label": "物理机/共享宿主机：保持 GOMEMLIMIT=off", "detail": "避免多进程争抢未独占内存，仅按稳态 CPU/内存比调整 GOGC（默认 100）", "tone": "amber"},
+    {"id": "q2", "kind": "question", "label": "稳态活堆 + 运行时是否低于上限 50%？"},
+    {"id": "o_highgogc", "kind": "recommend", "label": "GOMEMLIMIT = 容器上限 80–90% + 调高 GOGC（或 off）", "detail": "低负载时减少标记次数与 Assist，突发尖刺由软上限兜住防 OOM", "tone": "green"},
+    {"id": "o_tight", "kind": "recommend", "label": "GOMEMLIMIT = 容器上限 80–90% + 保留 GOGC=100", "detail": "按活堆比例平滑触发，同时压住 4 GiB 活堆跑在 6 GiB 容器内的翻倍爆仓", "tone": "blue"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：把 GOMEMLIMIT 设到接近或低于活堆体积", "detail": "会触发持续 GC 抖动并撞上 50% CPU 漏桶，业务吞吐下降至原先一半（最多 2× 变慢）", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_nomem", "label": "否（共享内存）", "tone": "amber"},
+    {"from": "q1", "to": "q2", "label": "是（独占配额）", "tone": "blue"},
+    {"from": "q2", "to": "o_highgogc", "label": "是（内存充裕）", "tone": "green"},
+    {"from": "q2", "to": "o_tight", "label": "否（活堆偏高）", "tone": "blue"},
+    {"from": "o_tight", "to": "warn", "label": "配置陷阱", "tone": "red"}
+  ],
+  "note": "来源：go.dev/doc/gc-guide、golang/proposal#48409 与 calc/17.py"
+}

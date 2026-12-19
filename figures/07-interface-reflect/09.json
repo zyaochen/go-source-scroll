@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "接口与反射性能预算决策树：按热循环分配率定治理",
+  "subtitle": "在 pprof 发现 convT*、getitab 或 reflect.* 热点时，按调用频率与单次分配预算逐级收敛",
+  "badge": "性能预算",
+  "width": 1120,
+  "nodes": [
+    {"id": "p1", "kind": "question", "label": "pprof 中 reflect.* / convT* / getitab 占比超 5% 吗？", "detail": "查 CPU cum% 与 alloc_space / alloc_objects", "tone": "blue"},
+    {"id": "r_ok", "kind": "recommend", "label": "保持现状，不提前做反直觉重构", "detail": "单次接口调用仅 2.10 ns，低频路径可读性优先", "tone": "green"},
+    {"id": "p2", "kind": "question", "label": "瓶颈是接口装箱（convT*）与断言，还是反射写/调用？", "detail": "分流内存分配热点 vs 反射调度热点", "tone": "amber"},
+    {"id": "r_box", "kind": "recommend", "label": "消装箱与启 PGO / 升 Go 1.22+", "detail": "热路径泛型化去 any；升 Go 1.22 享 TypeAssertCache (1.80 ns) 与 PGO 去虚化", "tone": "teal"},
+    {"id": "p3", "kind": "question", "label": "反射热点是提取/赋值，还是 Method.Call 反射调用？", "detail": "区分 10 ns 级装箱 vs 112–238 ns 级拼帧", "tone": "amber"},
+    {"id": "r_set", "kind": "recommend", "label": "切 Go 1.25 TypeAssert[T] 与 SetInt 特化写", "detail": "100M 次提取省 845.0 ms 与 762.9 MiB；SetInt 比 Value.Set(1024) 快 11.9x 且 0 分配", "tone": "blue"},
+    {"id": "a_call", "kind": "antipattern", "label": "把反射调用移出热循环（勿私链 runtime）", "detail": "换代码生成或接口适配器；勿学 #67401 用 //go:linkname 耦合私有类型导致跨版崩坏", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "p1", "to": "r_ok", "label": "低于 5% 且分配平稳", "tone": "green"},
+    {"from": "p1", "to": "p2", "label": "超过 5% 或 GC 压力抬升", "tone": "amber"},
+    {"from": "p2", "to": "r_box", "label": "convT* / getitab 主导", "tone": "teal"},
+    {"from": "p2", "to": "p3", "label": "reflect.* 主导", "tone": "red"},
+    {"from": "p3", "to": "r_set", "label": "Value.Interface / Set", "tone": "blue"},
+    {"from": "p3", "to": "a_call", "label": "Method.Call / MethodByName", "tone": "red"}
+  ],
+  "note": "来源：calc/07.py、Go 1.22/1.23/1.25 Release Notes 与 golang/go#67401"
+}

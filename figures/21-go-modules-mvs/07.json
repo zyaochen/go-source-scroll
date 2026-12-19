@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "GOPROXY 链路选型：公网、私有库与离线隔离怎么配",
+  "subtitle": "按网络边界、私有仓比例与代理高可用要求逐层决策，避开关闭 sumdb 的反模式",
+  "badge": "选型决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "构建环境是否处于完全离线或严格零外网隔离？"},
+    {"id": "o_off", "kind": "recommend", "label": "GOPROXY=off + -mod=vendor（或 file:// 离线镜像）", "detail": "禁止任何外网解析，全量走 vendor/modules.txt 或私有静态文件代理", "tone": "green"},
+    {"id": "q2", "kind": "question", "label": "仓库是否依赖企业内部私有 Git 模块？"},
+    {"id": "o_priv", "kind": "recommend", "label": "GOPRIVATE=corp.example/* + 私有代理", "detail": "自动同步填充 GONOPROXY 与 GONOSUMDB，防私有路径泄露至公网日志", "tone": "purple"},
+    {"id": "q3", "kind": "question", "label": "自建代理故障时，是否允许回退公网镜像或源站？"},
+    {"id": "o_comma", "kind": "recommend", "label": "逗号分隔：proxy.corp,direct", "detail": "仅遇 404/410 回退下一项，5xx 立即报错暴露私有代理故障", "tone": "blue"},
+    {"id": "o_pipe", "kind": "recommend", "label": "竖线分隔：proxy.corp|https://proxy.golang.org,direct", "detail": "遇超时或 5xx 也容错切换备用代理，保 CI 高可用", "tone": "teal"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：为图省事全局设置 GOSUMDB=off", "detail": "新引入或升级依赖时完全丧失透明日志校验，公网镜像投毒无感知", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_off", "label": "是（离线隔离）", "tone": "green"},
+    {"from": "q1", "to": "q2", "label": "否（可联网）", "tone": "blue"},
+    {"from": "q2", "to": "o_priv", "label": "含私有模块", "tone": "purple"},
+    {"from": "q2", "to": "q3", "label": "仅公网模块", "tone": "blue"},
+    {"from": "q3", "to": "o_comma", "label": "严格报错", "tone": "blue"},
+    {"from": "q3", "to": "o_pipe", "label": "故障自动切流", "tone": "teal"},
+    {"from": "o_priv", "to": "warn", "label": "常见误配", "tone": "red"}
+  ],
+  "note": "来源：cmd/go/internal/modfetch/proxy.go、cfg/cfg.go 与 go.dev/ref/mod。"
+}

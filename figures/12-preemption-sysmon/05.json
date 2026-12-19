@@ -1,0 +1,29 @@
+{
+  "type": "state_machine",
+  "title": "陷入系统调用的协程如何被 retake 夺回 P",
+  "subtitle": "Go 1.26 取消 _Psyscall 竞态，改用 _Gscan 锁住阻塞 G 退出并把 P 交给新线程",
+  "badge": "状态机",
+  "width": 1140,
+  "row_height": 175,
+  "states": [
+    {"id": "run", "label": "_Grunning", "sub": "M1 绑定 P0 执行用户 Go 代码", "row": 0, "col": 0, "tone": "blue", "icon": "server"},
+    {"id": "sys", "label": "_Gsyscall", "sub": "entersyscall 记录 syscalltick，P0 暂不解绑", "row": 0, "col": 1, "tone": "amber", "icon": "clock"},
+    {"id": "scan", "label": "_Gscan|_Gsyscall", "sub": "sysmon 持 _Gscan 阻断 M1 退出系统调用", "row": 0, "col": 2, "tone": "red", "icon": "crash"},
+    {"id": "hand", "label": "P0 -> handoffp", "sub": "takeP 置 _Pidle，startm 交给新 M2 续跑", "row": 1, "col": 2, "tone": "green", "icon": "crown"},
+    {"id": "exit", "label": "exitsyscall0", "sub": "M1 返回无空闲 P：G 入全局队列，M1 休眠", "row": 1, "col": 1, "tone": "purple", "icon": "zzz"}
+  ],
+  "transitions": [
+    {"from": "run", "to": "sys", "label": "entersyscall 快路径", "tone": "amber", "curve": -16},
+    {"from": "sys", "to": "run", "label": "短调返回抢回原 P", "tone": "green", "style": "dashed", "curve": 44},
+    {"from": "sys", "to": "scan", "label": "超 1 tick 且忙或 >10 ms", "tone": "red", "curve": -16},
+    {"from": "scan", "to": "hand", "label": "takeP + resume", "tone": "green", "curve": 18},
+    {"from": "scan", "to": "exit", "label": "M1 随后慢返回", "tone": "purple", "curve": 24}
+  ],
+  "guards_title": "retake(now) 夺回 P 的三条触发条件（满足任一且已过 ≥20 µs）",
+  "guards": [
+    "本地队列非空（!runqempty(pp)）：立刻剥离 P 避免本地协程挨饿",
+    "无空闲也无自旋 P（nmspinning + npidle == 0）：防止全场停摆",
+    "阻塞满 10 ms（syscallwhen + 10 ms <= now）：最终释放 P 允许 sysmon 深睡"
+  ],
+  "note": "来源：runtime/proc.go retake() 与 setBlockOnExitSyscall()@go1.26.1。"
+}

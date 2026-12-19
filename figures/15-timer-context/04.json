@@ -1,0 +1,28 @@
+{
+  "type": "state_machine",
+  "title": "Go 1.23 定时器按 blocked 计数懒入堆",
+  "subtitle": "runtime.timer.state 三比特位与 blocked 计数共同决定定时器何时进出 P 堆",
+  "badge": "状态机",
+  "width": 1160,
+  "row_height": 195,
+  "states": [
+    {"id": "unheaped", "label": "未入堆 (state=0)", "sub": "isChan=true 且 blocked=0，GC 可回收", "row": 0, "col": 0, "tone": "green", "icon": "clock"},
+    {"id": "heaped", "label": "timerHeaped", "sub": "挂在某 P 的 4 叉堆中等待到期", "row": 0, "col": 1, "tone": "blue", "icon": "server"},
+    {"id": "modified", "label": "Heaped|Modified", "sub": "t.when 已改，heap[i].when 延迟调整", "row": 0, "col": 2, "tone": "amber", "icon": "clock"},
+    {"id": "zombie", "label": "Heaped|Zombie", "sub": "已 Stop 或 blocked 归零，待堆摘除", "row": 1, "col": 1, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "unheaped", "to": "heaped", "label": "blockTimerChan(blocked>0) / AfterFunc", "tone": "blue", "curve": -28},
+    {"from": "heaped", "to": "modified", "label": "Reset / modify 改 t.when", "tone": "amber", "curve": -28},
+    {"from": "modified", "to": "heaped", "label": "timers.adjust 重排堆", "tone": "blue", "curve": 28},
+    {"from": "heaped", "to": "zombie", "label": "Stop / unblock(blocked==0)", "tone": "red", "curve": 34},
+    {"from": "zombie", "to": "heaped", "label": "Reset 或新 G 阻塞复活", "tone": "teal", "style": "dashed", "curve": -34},
+    {"from": "zombie", "to": "unheaped", "label": "cleanHead / adjust 摘出堆", "tone": "green", "curve": 24}
+  ],
+  "guards_title": "懒入堆不变量（runtime/time.go@go1.26.1）",
+  "guards": [
+    "needsAdd() = (state&timerHeaped==0) && (when>0) && (!isChan || blocked>0)",
+    "未入堆时接收端经 maybeRunChan 懒触发，零堆锁开销；zombies > len/4 触发本 P 强制 adjust 清理"
+  ],
+  "note": "来源：Go 1.26.1 src/runtime/time.go (timerHeaped/timerModified/timerZombie, needsAdd, blockTimerChan)"
+}

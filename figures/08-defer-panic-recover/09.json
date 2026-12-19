@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "错误与清理选型：常规返 error，资源用 defer",
+  "subtitle": "按故障可预期性与资源生命周期边界逐层决策，守住跨协程与循环体两条红线",
+  "badge": "选型决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "要解决的是业务/I/O 错误传播，还是资源释放？"},
+    {"id": "q2", "kind": "question", "label": "该故障属于可预期失败，还是破坏不变量的 Bug？"},
+    {"id": "o_err", "kind": "recommend", "label": "显式返回 error（errors.Is / As）", "detail": "零栈展开开销、调用链可静态审计，覆盖 99% 业务与网络路径", "tone": "green"},
+    {"id": "o_rec", "kind": "recommend", "label": "边界 defer recover() + 转 error/指标", "detail": "每个独立入口（HTTP/RPC/异步子协程）自带 recover，禁跨包抛业务 panic", "tone": "amber"},
+    {"id": "q3", "kind": "question", "label": "资源能否在函数词法返回前确定释放？"},
+    {"id": "o_def", "kind": "recommend", "label": "优先 defer（控制 <=8 个且避开循环体）", "detail": "命中开放编码 5.6 ns/op；循环中拆独立小函数防堆链与 FD 滞留", "tone": "blue"},
+    {"id": "o_cln", "kind": "recommend", "label": "显式 Close() + runtime.AddCleanup 兜底", "detail": "长寿句柄/mmap 配 Close 为主，AddCleanup 传独立 arg 并配 Stop() 防泄漏", "tone": "teal"},
+    {"id": "warn", "kind": "antipattern", "label": "双反模式：用 panic 做控制流 / 裸起子协程", "detail": "Cloudflare arm64 展开撞 bug；incident.io 毒丸穿透父 recover 致宕机", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "错误传播", "tone": "amber"},
+    {"from": "q1", "to": "q3", "label": "资源清理", "tone": "blue"},
+    {"from": "q2", "to": "o_err", "label": "可预期失败", "tone": "green"},
+    {"from": "q2", "to": "o_rec", "label": "不变量破损/入口隔离", "tone": "amber"},
+    {"from": "o_rec", "to": "warn", "label": "误用警示", "tone": "red"},
+    {"from": "q3", "to": "o_def", "label": "函数内确定释放", "tone": "blue"},
+    {"from": "q3", "to": "o_cln", "label": "跨函数长寿资源", "tone": "teal"}
+  ],
+  "note": "来源：Go Effective Go、Go GC Guide、Proposal #34481、incident.io 与 Cloudflare 公开复盘"
+}

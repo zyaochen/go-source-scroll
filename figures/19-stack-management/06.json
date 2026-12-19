@@ -1,0 +1,25 @@
+{
+  "type": "state_machine",
+  "title": "低于 25% 利用率才减半，防抖不破 2 KiB",
+  "subtitle": "GC scanstack 阶段评估缩栈安全与水位，靠 1/4 阈值换取缩后至少 50% 余量，阻断震荡",
+  "badge": "缩栈判定",
+  "row_height": 168,
+  "states": [
+    {"id": "entry", "label": "scanstack 入口", "sub": "持 _Gscan 统计已用栈深", "row": 0, "col": 0, "tone": "blue", "icon": "clock"},
+    {"id": "defer", "label": "置 preemptShrink", "sub": "syscall / 异步点 / chan 停泊", "row": 0, "col": 1, "tone": "amber", "icon": "zzz"},
+    {"id": "keep", "label": "保持原尺寸", "sub": "已用+800B>=1/4 或已 2KiB", "row": 1, "col": 0, "tone": "slate", "icon": "server"},
+    {"id": "shrink", "label": "copystack(old/2)", "sub": "栈减半，利用上限 50%", "row": 1, "col": 1, "tone": "green", "icon": "bolt"}
+  ],
+  "transitions": [
+    {"from": "entry", "to": "defer", "label": "!isShrinkStackSafe()", "tone": "amber", "curve": -22},
+    {"from": "entry", "to": "keep", "label": "水位 >= 25% 或关缩栈", "tone": "slate", "curve": 22},
+    {"from": "entry", "to": "shrink", "label": "安全且 < 1/4 且 > 2 KiB", "tone": "green", "curve": -16},
+    {"from": "defer", "to": "shrink", "label": "同步安全点 newstack 补缩", "tone": "green", "style": "dashed", "curve": 28}
+  ],
+  "guards_title": "缩栈护栏与衰减节拍（runtime/stack.go:1216–1306）",
+  "guards": [
+    "已用口径含 stackNosplit (800 B)：4 KiB 栈仅在活栈 <= 223 B 时才缩回 2 KiB",
+    "每次 GC 最多折半 1 次：峰值 8 MiB 的空闲协程需连续 12 轮 GC 才缩回 2 KiB"
+  ],
+  "note": "来源：runtime/stack.go、runtime/mgcmark.go@go1.26 与 calc/19.py"
+}

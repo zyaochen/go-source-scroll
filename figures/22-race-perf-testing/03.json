@@ -1,0 +1,63 @@
+{
+  "type": "log_tape",
+  "title": "TSan v3 把每 8 字节影子槽从 32 B 压到 16 B",
+  "subtitle": "每 8 字节应用内存直接映射到 4 个 Shadow Word，无锁原子更新并在满槽时随机驱逐",
+  "badge": "影子剖面",
+  "panels": [
+    {
+      "label": "(a) TSan v2（Go 1.1–1.18）：8 B 应用内存 -> 4 × 64-bit 影子槽 = 32 B（4.0× 影子放大）",
+      "replicas": [
+        {
+          "label": "App Word",
+          "role": "8 B 对齐",
+          "icon": "server",
+          "tone": "slate",
+          "entries": [
+            {"idx": 0, "term": 8, "cmd": "addr[0..7]", "state": "committed"}
+          ]
+        },
+        {
+          "label": "Shadow v2",
+          "role": "32 B / 4 槽",
+          "icon": "server",
+          "tone": "amber",
+          "entries": [
+            {"idx": 0, "term": 64, "cmd": "T1|clk42|W|sz|off", "state": "committed"},
+            {"idx": 1, "term": 64, "cmd": "T2|clk42|R|sz|off", "state": "committed"},
+            {"idx": 2, "term": 64, "cmd": "T3|clk42|R|sz|off", "state": "committed"},
+            {"idx": 3, "term": 64, "cmd": "满槽随机驱逐", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "512.0 MiB 应用堆在 TSan v2 下需 2048.0 MiB 影子内存，且全局受限 8,128 并发协程"
+    },
+    {
+      "label": "(b) TSan v3（Go 1.19+）：8 B 应用内存 -> 4 × 32-bit 紧凑影子槽 = 16 B（2.0× 影子放大）",
+      "replicas": [
+        {
+          "label": "App Word",
+          "role": "8 B 对齐",
+          "icon": "server",
+          "tone": "blue",
+          "entries": [
+            {"idx": 0, "term": 8, "cmd": "addr[0..7]", "state": "committed"}
+          ]
+        },
+        {
+          "label": "Shadow v3",
+          "role": "16 B / 4 槽",
+          "icon": "crown",
+          "tone": "green",
+          "entries": [
+            {"idx": 0, "term": 32, "cmd": "sid|epoch|W|mask", "state": "committed"},
+            {"idx": 1, "term": 32, "cmd": "sid|epoch|R|mask", "state": "committed"},
+            {"idx": 2, "term": 32, "cmd": "sid|epoch|R|mask", "state": "committed"},
+            {"idx": 3, "term": 32, "cmd": "空闲槽 / 替换", "state": "uncommitted"}
+          ]
+        }
+      ],
+      "callout": "512.0 MiB 应用堆影子内存降至 1024.0 MiB（省 50.0%），速度提升 1.5–2× 并取消协程上限"
+    }
+  ],
+  "note": "来源：ThreadSanitizerAlgorithm wiki、Go 1.19 release note、calc/22.py 输出"
+}

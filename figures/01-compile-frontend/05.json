@@ -1,0 +1,38 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "57 个 SSA 遍以 lower 为界分两组推进",
+  "subtitle": "Go 1.26 compile.go 定义 34 个通用遍、1 个 lower 与 22 个架构遍（54 个默认启用 + 3 个实验开关）",
+  "badge": "流水拓扑",
+  "body_height": 490,
+  "nodes": [
+    {"id": "clean", "label": "早清理与 CSE", "tag": "deadcode / opt / cse", "angle": -90, "tone": "blue", "icon": "bolt"},
+    {"id": "prove", "label": "语义证明群", "tag": "nilcheck / prove / div", "angle": -18, "tone": "green", "icon": "crown"},
+    {"id": "late", "label": "展开与晚期优化", "tag": "expand / late opt / dse", "angle": 54, "tone": "teal", "icon": "server"},
+    {"id": "low", "label": "lower 降级桥", "tag": "19,001 行规则表", "angle": 126, "tone": "purple", "icon": "bolt"},
+    {"id": "arch", "label": "调度与寄存器", "tag": "layout / schedule / regalloc", "angle": 198, "tone": "amber", "icon": "clock"}
+  ],
+  "groups": [
+    {"label": "机器无关通用 SSA（34 遍）", "members": ["clean", "prove", "late"], "tone": "blue"},
+    {"label": "架构相关后端（lower + 22 遍）", "members": ["low", "arch"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "clean", "to": "prove", "label": "CSE 先合并表达式", "tone": "green", "curve": -22},
+    {"from": "prove", "to": "late", "label": "去界检查后删死块", "tone": "teal", "curve": -22},
+    {"from": "late", "to": "low", "label": "writebarrier 后降级", "tone": "purple", "curve": -22},
+    {"from": "low", "to": "arch", "label": "checkLower 守卫校验", "tone": "amber", "curve": -22}
+  ],
+  "side_notes": [
+    {
+      "title": "passOrder 拓扑约束",
+      "text": "compile.go 内置约束校验：generic cse 必先于 prove 与 nilcheckelim；schedule 必先于 flagalloc 与 regalloc；regalloc 必先于 loop rotate 与 trim。",
+      "tone": "blue"
+    },
+    {
+      "title": "Go 1.26 新增 5 遍",
+      "text": "较 Go 1.25（52 遍）新增 divisible、divmod、middle opt 与 2 个实验性 SIMD 遍，同时 generic.rules 精简 563 行至 2,282 行。",
+      "tone": "purple"
+    }
+  ],
+  "note": "来源：cmd/compile/internal/ssa/compile.go@go1.26 与 calc/01.py"
+}

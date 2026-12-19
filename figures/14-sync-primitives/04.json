@@ -1,0 +1,31 @@
+{
+  "type": "spacetime",
+  "title": "新来协程抢锁逼出饥饿，1.0 ms 后切 goyield 交接",
+  "subtitle": "正常模式下 G2 唤醒后被在核的 G3 抢先，重排队首超 1.0 ms 触发饥饿模式与直接交接",
+  "badge": "时序漫话",
+  "width": 1120,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "g1", "label": "G1", "role": "当前持锁者", "tone": "blue", "icon": "crown"},
+    {"id": "mu", "label": "Mutex / sema", "role": "state 与 treap", "tone": "purple", "icon": "server"},
+    {"id": "g2", "label": "G2", "role": "先到等待者", "tone": "amber", "icon": "zzz"},
+    {"id": "g3", "label": "G3", "role": "在核新来者", "tone": "red", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "g2", "t": 1.8, "t2": 4.2, "kind": "gc_pause", "label": "sema 休眠", "pos": "above", "tone": "amber"},
+    {"node": "mu", "t": 6.4, "kind": "dot", "label": "等待>1.0ms 置 Starving=1", "tone": "red"},
+    {"node": "g2", "t": 9.4, "kind": "dot", "label": "直获所有权", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "g2", "to": "mu", "t1": 0.6, "t2": 1.6, "label": "Lock 失败入队", "mono": true, "tone": "amber"},
+    {"from": "g1", "to": "mu", "t1": 3.0, "t2": 3.8, "label": "Unlock 唤醒 G2", "mono": true, "tone": "blue"},
+    {"from": "g3", "to": "mu", "t1": 3.9, "t2": 4.6, "label": "在核 CAS 抢走锁", "mono": true, "tone": "red"},
+    {"from": "g2", "to": "mu", "t1": 4.8, "t2": 6.0, "label": "抢败 LIFO 回队首", "mono": true, "tone": "amber", "dashed": true},
+    {"from": "g3", "to": "mu", "t1": 7.2, "t2": 8.0, "label": "Unlock(handoff=true)", "mono": true, "tone": "green"},
+    {"from": "mu", "to": "g2", "t1": 8.1, "t2": 9.1, "label": "runnext + goyield 直交", "mono": true, "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "g2", "t": 7.6, "text": "Go 1.14 修复 #33747：handoff=true 把 G2 置 runnext 并调用 goyield() 当场让出 P，交接耗时压离 60–70 µs。", "side": "bottom", "tone": "green"}
+  ],
+  "note": "来源：internal/sync/mutex.go、runtime/sema.go@go1.26 与 golang/go#33747"
+}

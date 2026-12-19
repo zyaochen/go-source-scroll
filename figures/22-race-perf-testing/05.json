@@ -1,0 +1,28 @@
+{
+  "type": "state_machine",
+  "title": "testing.B 的 predictN 自适应循环与 B.Loop 一次爬坡",
+  "subtitle": "左路 b.N 按 1.2× 预测外推并多次重启基准函数；右路 B.Loop 单次执行并在循环内无缝扩容",
+  "badge": "基准状态机",
+  "row_height": 172,
+  "states": [
+    {"id": "run1", "label": "run1 (n=1)", "sub": "探测单次耗时并校验失败", "row": 0, "col": 0, "tone": "slate", "icon": "clock"},
+    {"id": "predict", "label": "predictN 扩容", "sub": "1.2× 预测，上限 min(100×last, 1e9)", "row": 0, "col": 1, "tone": "amber", "icon": "server"},
+    {"id": "runn", "label": "b.runN(n)", "sub": "重入 BenchmarkXxx 与 setup", "row": 1, "col": 1, "tone": "red", "icon": "server"},
+    {"id": "bloop", "label": "B.Loop 快路径", "sub": "内联 i < n；i == n 进 loopSlowPath", "row": 1, "col": 0, "tone": "blue", "icon": "crown"},
+    {"id": "done", "label": "StopTimer 提交", "sub": "b.duration >= 1.0 s 输出 ns/op", "row": 2, "col": 1, "tone": "green", "icon": "crown"}
+  ],
+  "transitions": [
+    {"from": "run1", "to": "predict", "label": "b.N 模式且 dur < 1.0 s", "tone": "amber", "curve": -16},
+    {"from": "predict", "to": "runn", "label": "下一轮 n", "tone": "red", "curve": 78},
+    {"from": "runn", "to": "predict", "label": "仍未达 benchtime", "tone": "amber", "curve": 78},
+    {"from": "runn", "to": "done", "label": "dur >= 1.0 s 或 n == 1e9", "tone": "green", "curve": -14},
+    {"from": "run1", "to": "bloop", "label": "Go 1.24+ for b.Loop()", "tone": "blue", "curve": -18},
+    {"from": "bloop", "to": "done", "label": "stopOrScaleBLoop 返回 false", "tone": "green", "curve": 18}
+  ],
+  "guards_title": "基准测算护栏（Go 1.26 testing/benchmark.go）",
+  "guards": [
+    "500 ns 操作在 1.0 s 预算下：b.N 重入 5 轮耗时 1.705 s；B.Loop 仅一次 setup，耗时 1.200 s",
+    "Go 1.26 改用编译器 runtime.KeepAlive 包装循环体变量，不再阻止 B.Loop 循环体内联"
+  ],
+  "note": "来源：src/testing/benchmark.go@go1.26、Go 1.24/1.26 release note、calc/22.py 输出"
+}

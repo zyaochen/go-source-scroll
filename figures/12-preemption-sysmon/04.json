@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "sysmon 从 20 µs 退避到 10 ms 的巡检时序",
+  "subtitle": "有事立即归零回 20 µs，连续 50 轮空闲后指数翻倍至 10 ms，全 P 休眠则深睡最长 60 s",
+  "badge": "时序漫话",
+  "width": 1140,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "sysmon", "label": "sysmon", "role": "无 P 系统线程", "tone": "blue", "icon": "clock"},
+    {"id": "p0", "label": "P0 (紧循环 G)", "role": "schedtick 停滞", "tone": "red", "icon": "server"},
+    {"id": "p1", "label": "P1 (慢 Syscall)", "role": "_Gsyscall 阻塞", "tone": "amber", "icon": "server"},
+    {"id": "fgc", "label": "forcegc / netpoll", "role": "兜底守护", "tone": "green", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "sysmon", "t": 1.0, "t2": 2.4, "kind": "gc_pause", "label": "20 µs×51 (1.02 ms)", "pos": "above", "tone": "blue"},
+    {"node": "sysmon", "t": 4.8, "t2": 6.4, "kind": "gc_pause", "label": "翻倍至 10 ms (21.22 ms)", "pos": "above", "tone": "amber"},
+    {"node": "sysmon", "t": 8.0, "t2": 9.4, "kind": "gc_pause", "label": "全空深睡 ≤60 s", "pos": "above", "tone": "purple"},
+    {"node": "p0", "t": 3.4, "kind": "dot", "label": "满 10 ms 切出", "tone": "red"},
+    {"node": "p1", "t": 4.0, "kind": "dot", "label": "takeP+handoffp", "tone": "amber"}
+  ],
+  "messages": [
+    {"from": "sysmon", "to": "p0", "t1": 2.6, "t2": 3.3, "label": "preemptone (SIGURG)", "mono": true, "tone": "red"},
+    {"from": "sysmon", "to": "p1", "t1": 3.4, "t2": 3.9, "label": "setBlockOnExitSyscall", "mono": true, "tone": "amber"},
+    {"from": "sysmon", "to": "fgc", "t1": 6.6, "t2": 7.5, "label": "超 10 ms netpoll(0) / 120 s GC", "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "sysmon", "t": 2.9, "text": "retake(now) 只要抢回 1 个 P，idle 立即归 0、步进重置回 20 µs。", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "来源：runtime/proc.go sysmon()@go1.26.1 与 calc/12.py 退避复算。"
+}

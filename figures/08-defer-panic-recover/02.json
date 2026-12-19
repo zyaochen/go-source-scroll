@@ -1,0 +1,58 @@
+{
+  "type": "log_tape",
+  "title": "开放编码栈帧：1 字节位图与 8 槽免进运行时",
+  "subtitle": "正常返回直接按位图逆序内联执行；唯独 panic 或 Goexit 才借 FUNCDATA 定位栈槽展开",
+  "badge": "栈帧剖面",
+  "panels": [
+    {
+      "label": "(a) 函数正常执行：遇 defer 仅写栈槽与置位 deferBits，退出前内联检查并清零位图",
+      "replicas": [
+        {
+          "label": "栈帧 Frame F",
+          "role": "open-coded (k<=8)",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "deferBits(1B)", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "slot[0]: fn0", "state": "committed"},
+            {"idx": 3, "term": 8, "cmd": "slot[1]: fn1", "state": "committed"},
+            {"idx": 4, "term": 8, "cmd": "slot[2..7]", "state": "empty"}
+          ]
+        }
+      ],
+      "callout": "每多 1 个 defer 仅增 8 B 栈槽（k=8 仅 72 B，比 8 个 48 B 栈 _defer 省 312 B）；无条件 defer 还可由 SSA 常量传播消去位图判断"
+    },
+    {
+      "label": "(b) 冷路径退避与 panic 展开：函数末尾挂不可达 deferreturn 段，FUNCDATA 用 varint 记录偏移",
+      "replicas": [
+        {
+          "label": "FUNCDATA 元数据",
+          "role": "只读二进制段",
+          "icon": "clock",
+          "tone": "purple",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "deferBitsOff", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "slotsOff", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "fn.deferreturn", "state": "committed"}
+          ]
+        },
+        {
+          "label": "触发退回条件",
+          "role": "切 deferprocStack/堆",
+          "icon": "bolt",
+          "tone": "amber",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "NumDefers>8", "state": "conflict"},
+            {"idx": 2, "term": 15, "cmd": "Def*Ret>15", "state": "conflict"},
+            {"idx": 3, "term": 0, "cmd": "loop/-race", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "panic 经 initOpenCodedDefers 用 LeadingZeros8 逆序弹出最高置位；若中途 recover 则存 savedOpenDeferState 跳至 deferreturn 收尾"
+    }
+  ],
+  "note": "来源：cmd/compile/internal/walk/stmt.go、ssagen/ssa.go、runtime/panic.go@go1.26、calc/08.py"
+}

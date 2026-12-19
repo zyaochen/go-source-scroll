@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 同步原语四代演进：先治饥饿再补平滑复用",
+  "subtitle": "从 Go 1.3 到 Go 1.25，每一轮改造都在修上一代在高核数与 GC 下的结构性短板",
+  "badge": "演进链",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.3–1.8",
+      "title": "纯吞吐优先与每 GC 清空",
+      "problem": "高并发下需轻锁与临时对象复用",
+      "breakthrough": "Mutex 4 轮自旋 + Pool 每 P 缓存（Go 1.3）",
+      "new_pain": "新来协程抢锁致等待者饿超 100 s（#13086）；Pool 每轮 GC 全清空",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.9",
+      "title": "Mutex 1.0 ms 饥饿模式",
+      "problem": "正常模式唤醒者屡败于在核新协程",
+      "breakthrough": "等待超 1.0 ms 切饥饿模式，直接移交所有权",
+      "new_pain": "96 核交接耗 60–70 µs，吞吐从 38x 跌至 5x（#33747）",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.13–1.14",
+      "title": "Pool victim 与 goyield 直交",
+      "problem": "GC 后冷启动抖动 + 饥饿模式交接慢",
+      "breakthrough": "Pool 加 victim 留两轮 GC + poolChain 无锁链；sema 加 goyield 直让 P",
+      "new_pain": "缺少非阻塞试锁与强类型原子 API",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.18–1.25",
+      "title": "顺序一致原子与安全人体工学",
+      "problem": "裸 atomic 易错对齐、Once/WaitGroup 样板易误用",
+      "breakthrough": "1.18 TryLock、1.19 内存模型与 atomic.Pointer[T]、1.21 OnceValue、1.25 WaitGroup.Go",
+      "new_pain": "RWMutex 仍禁递归 RLock；Pool 大缓冲需业务自设上限",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "高并发锁路线",
+      "detail": "Go 1.22 Mutex Profile 按等待数缩放；Go 1.24 运行时内锁换 spinbitmutex",
+      "tone": "teal"
+    },
+    {
+      "title": "无锁与测试路线",
+      "detail": "Go 1.19 atomic 类型保 64 位对齐；Go 1.25 WaitGroup 内嵌 synctest 泡泡位",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "源码注记",
+      "text": "Go 1.24 把 Mutex 核心下沉至 internal/sync/mutex.go，但 32 位 state 与 1.0 ms 饥饿阈值保持稳定。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Go 1.3/1.9/1.13/1.14/1.18/1.19/1.21/1.22/1.24/1.25 Release Notes 与 #13086/#33747"
+}

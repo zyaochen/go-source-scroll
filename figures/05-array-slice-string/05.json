@@ -1,0 +1,52 @@
+{
+  "type": "log_tape",
+  "title": "string 是 16 B 只读字节串，按 rune 遍历需要 O(n) 解码",
+  "subtitle": "对比字节下标 O(1) 访问与 UTF-8 变长编码在 ASCII、汉字、4 字节字符上的跨度",
+  "badge": "字节剖面",
+  "panels": [
+    {
+      "label": "(a) s := \"Go中\" + U+1F680（len=9 B，4 个 rune）：str 指针 + len=9，无 cap 字段",
+      "replicas": [
+        {
+          "label": "底层字节串",
+          "role": "只读段/堆(noscan)",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 9,
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "'G' 47", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "'o' 6F", "state": "committed"},
+            {"idx": 2, "term": 3, "cmd": "E4 中", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "B8", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": "AD", "state": "committed"},
+            {"idx": 5, "term": 4, "cmd": "F0 4B", "state": "committed"},
+            {"idx": 6, "term": 4, "cmd": "9F", "state": "committed"},
+            {"idx": 7, "term": 4, "cmd": "9A", "state": "committed"},
+            {"idx": 8, "term": 4, "cmd": "80", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "len(s) 直接读 16 B 头里的 len=9（O(1)）；s[2] 拿到的是首字节 0xE4 而非汉字「中」"
+    },
+    {
+      "label": "(b) for i, r := range s 的步进：遇到 >=0x80 字节调用 runtime.decoderune",
+      "replicas": [
+        {
+          "label": "range 迭代",
+          "role": "O(n) UTF-8 解码",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "'G' +1B", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "'o' +1B", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "'中' +3B", "state": "committed"},
+            {"idx": 3, "term": 5, "cmd": "1F680 +4B", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "非法字节序列不 panic，decoderune 返回 U+FFFD 并只推进 1 字节；切 s[:3] 会拦腰劈断多字节字符"
+    }
+  ],
+  "note": "来源：runtime/string.go、runtime/utf8.go@go1.26；(a) term=字符字节宽，(b) term=起始字节下标。"
+}

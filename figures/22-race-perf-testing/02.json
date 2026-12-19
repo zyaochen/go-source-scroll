@@ -1,0 +1,28 @@
+{
+  "type": "spacetime",
+  "title": "向量时钟沿同步边传播，缺边并发写触发竞态告警",
+  "subtitle": "TSan 用 happens-before 偏序判定合法并发；无同步边且至少一侧为写时立即报告 DATA RACE",
+  "badge": "时序判定",
+  "width": 1100,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "g1", "label": "G1 (TID=1)", "role": "写入协程", "tone": "blue", "icon": "server"},
+    {"id": "sync", "label": "Channel / Mutex", "role": "同步原语对象", "tone": "green", "icon": "clock"},
+    {"id": "g2", "label": "G2 (TID=2)", "role": "受同步读协程", "tone": "green", "icon": "server"},
+    {"id": "g3", "label": "G3 (TID=3)", "role": "无同步读协程", "tone": "red", "icon": "crash"}
+  ],
+  "events": [
+    {"node": "g1", "t": 1.2, "kind": "dot", "label": "x=42 [T1:5] 写影子槽", "tone": "blue"},
+    {"node": "g2", "t": 5.8, "kind": "dot", "label": "读 x：VC[1]=6 >= 5 安全", "tone": "green"},
+    {"node": "g3", "t": 8.4, "kind": "crash", "label": "读 x：VC[1]=0 < 5 -> DATA RACE", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "g1", "to": "sync", "t1": 2.4, "t2": 3.4, "label": "RaceRelease (clk=6)", "mono": true, "tone": "blue"},
+    {"from": "sync", "to": "g2", "t1": 3.8, "t2": 4.9, "label": "RaceAcquire (合并 VC[1]=6)", "mono": true, "tone": "green"},
+    {"from": "g1", "to": "g3", "t1": 6.4, "t2": 7.6, "label": "无 happens-before 边", "tone": "red", "dashed": true}
+  ],
+  "callouts": [
+    {"node": "g3", "t": 5.0, "text": "判定不变量：旧访问时钟 clk_old > 当前线程向量时钟 VC[tid_old] 且地址重叠、至少一侧为写，即报竞态。", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：Go Memory Model (go.dev/ref/mem)、runtime/race.go@go1.26、ThreadSanitizerAlgorithm"
+}

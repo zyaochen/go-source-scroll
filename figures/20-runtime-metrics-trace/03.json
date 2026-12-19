@@ -1,0 +1,69 @@
+{
+  "type": "log_tape",
+  "title": "Heap Profile 三轮环形槽：消除分配与清扫的时间错位",
+  "subtitle": "runtime/mprof.go 用 512 KiB 泊松采样配 future[3] 环形缓冲，把 alloc 与 sweep free 对齐到同一标记终止点",
+  "badge": "内存剖析帧",
+  "panels": [
+    {
+      "label": "(a) 周期 C 运行期：实时分配记 C+2，并发清扫释放记 C+1，不同对象尺寸按 1-exp(-S/512KiB) 采样",
+      "replicas": [
+        {
+          "label": "memRecord",
+          "role": "future[3] 环形槽",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "C 齐备", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "C+1 free", "state": "pending"},
+            {"idx": 3, "term": 2, "cmd": "C+2 alloc", "state": "pending"}
+          ]
+        },
+        {
+          "label": "Poisson 采样",
+          "role": "R = 512 KiB",
+          "icon": "clock",
+          "tone": "teal",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "64B 0.012%", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "512K 63.2%", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "2MiB 98.2%", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "新分配经 2 个 GC 周期（2.0–4.0 s）才刷入 active；加 ?gc=1 可强制推进发布"
+    },
+    {
+      "label": "(b) 600 s 窗对照：同一份 protobuf 同时存 alloc_space 与 inuse_space，比值区分高换手与真泄漏",
+      "replicas": [
+        {
+          "label": "高换手缓冲",
+          "role": "JSON 解码",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "alloc 24G", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "inuse 48M", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "比值 500x", "state": "committed"}
+          ]
+        },
+        {
+          "label": "慢速泄漏",
+          "role": "会话 Map",
+          "icon": "crash",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "alloc 300M", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "inuse 300M", "state": "conflict"},
+            {"idx": 3, "term": 3, "cmd": "比值 1.0x", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "alloc/inuse 达 500x 说明是高频短命 GC 压力；比值贴近 1.0x 且单调上涨才是内存泄漏"
+    }
+  ],
+  "note": "来源：runtime/mprof.go、runtime/pprof/protomem.go@go1.26 与 calc/20.py 复算。"
+}

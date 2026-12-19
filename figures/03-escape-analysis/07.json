@@ -1,0 +1,70 @@
+{
+  "type": "log_tape",
+  "title": "栈帧直清与切片 32 B 推测栈缓冲剖面",
+  "subtitle": "对比传统定长/变量切片分配与 Go 1.25–1.26 VariableMakeThreshold = 32 B 及 runtime.move2heap",
+  "badge": "分配剖面",
+  "width": 1140,
+  "panels": [
+    {
+      "label": "(a) Go 1.25 变量长度 make([]int, n)：按 K = 32 / 8 = 4 切分栈缓冲与堆兜底",
+      "replicas": [
+        {
+          "label": "栈帧 (n <= 4)",
+          "role": "32 B 推测缓冲",
+          "icon": "bolt",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "cmd": "arr[0] (8 B)", "state": "committed"},
+            {"idx": 2, "cmd": "arr[1] (8 B)", "state": "committed"},
+            {"idx": 3, "cmd": "arr[2] (8 B)", "state": "committed"},
+            {"idx": 4, "cmd": "arr[3] (8 B)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "堆回退 (n > 4)",
+          "role": "makeslice",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "cmd": "heap[0..n)", "state": "conflict"},
+            {"idx": 2, "cmd": "进 mcache", "state": "normal"},
+            {"idx": 3, "cmd": "交 GC 清扫", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "walkMakeSlice 插入 if cap <= K { store.arr[:len:cap] } else { makeslice }；用 [0]uintptr 强对齐指针宽度"
+    },
+    {
+      "label": "(b) Go 1.26 循环 append 4 个 int 并返回：从 3 次堆分配 (56 B) 压至 1 次 move2heap (32 B)",
+      "replicas": [
+        {
+          "label": "Go 1.24 路径",
+          "role": "3 allocs / 56 B",
+          "icon": "crash",
+          "tone": "red",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "cmd": "cap=1 (8 B 废)", "state": "conflict"},
+            {"idx": 2, "cmd": "cap=2 (16 B 废)", "state": "conflict"},
+            {"idx": 3, "cmd": "cap=4 (32 B 返)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "Go 1.26 路径",
+          "role": "1 alloc / 32 B",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "cmd": "栈攒 4 项 (32 B)", "state": "normal"},
+            {"idx": 2, "cmd": "move2heap (32 B)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "排他切片在 return 前调用 runtime.move2heap：仍在栈上则按精确终值一次拷贝到堆，削减 66.7% 分配次数与 42.9% 字节"
+    }
+  ],
+  "note": "来源：walk/builtin.go、slice/slice.go@go1.26.1 与 calc/03.py 复算。"
+}

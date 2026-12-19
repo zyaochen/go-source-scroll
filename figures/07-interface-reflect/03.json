@@ -1,0 +1,62 @@
+{
+  "type": "log_tape",
+  "title": "itab 与 itabTable 布局：75% 扩容配负结果缓存",
+  "subtitle": "itab 是变长持久区结构（24+8M B），全局 itabTable 初始 512 槽，满 384 项即翻倍并用 Fun[0]==0 缓失败",
+  "badge": "缓存槽位",
+  "width": 1160,
+  "panels": [
+    {
+      "label": "(a) 单个 abi.ITab 变长结构：头部 24 B + M 个方法指针（M=1 占 32 B，M=8 占 88 B）",
+      "replicas": [
+        {
+          "label": "ITab (正结果)",
+          "role": "persistentalloc 非 GC 区",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "Inter*", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "Type*", "state": "committed"},
+            {"idx": 3, "term": 4, "cmd": "Hash (4B)", "state": "committed"},
+            {"idx": 4, "term": 8, "cmd": "Fun[0] (!=0)", "state": "committed"},
+            {"idx": 5, "term": 8, "cmd": "Fun[1..M-1]", "state": "normal"}
+          ]
+        },
+        {
+          "label": "ITab (负缓存)",
+          "role": "ok=false 缓存复用",
+          "icon": "clock",
+          "tone": "amber",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "Inter*", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "Type*", "state": "committed"},
+            {"idx": 3, "term": 4, "cmd": "Hash = 0", "state": "committed"},
+            {"idx": 4, "term": 8, "cmd": "Fun[0] == 0", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "Fun[0]==0 标记 Type 未实现 Inter，避免重复对失败断言重跑 O(ni+nt) 归并；Go 1.23 修复只读负 itab 误写 SIGBUS (#65962)"
+    },
+    {
+      "label": "(b) 全局 itabTableType（初始 512 槽 = 4,112 B）：XOR 哈希 + 三角二次探测 h(i) = h0 + i(i+1)/2",
+      "replicas": [
+        {
+          "label": "itabTable",
+          "role": "512 槽 · 扩容线 384 (75%)",
+          "icon": "server",
+          "tone": "teal",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "h0: (A,I1)", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "h0+1: (B,I2)", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "h0+3: 命中(T,I)", "state": "committed"},
+            {"idx": 4, "term": 6, "cmd": "h0+6: nil 终止", "state": "ghost"}
+          ]
+        }
+      ],
+      "callout": "25%/50%/75% 负载下命中平均仅 1.165 / 1.436 / 2.004 探槽；读路径全靠 atomic.Loadp 无锁完成"
+    }
+  ],
+  "note": "来源：runtime/iface.go@go1.26.1、internal/abi/iface.go 与 calc/07.py（seed=42）"
+}

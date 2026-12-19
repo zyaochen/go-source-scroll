@@ -1,0 +1,73 @@
+{
+  "type": "log_tape",
+  "title": "切片只是 24 B 三元组视图，共享底板会引发静默覆写",
+  "subtitle": "对比完整数组值语义、二段切片共享余量与三段切片锁定容量边界",
+  "badge": "内存剖面",
+  "panels": [
+    {
+      "label": "(a) s1 与 s2 共享同一底层数组：s1 := a[0:2] (cap=4) 再 append 会原地覆写 s2",
+      "replicas": [
+        {
+          "label": "a [4]int64",
+          "role": "32 B 连续值",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "10", "state": "committed"},
+            {"idx": 1, "term": 8, "cmd": "20", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "被改99", "state": "conflict"},
+            {"idx": 3, "term": 24, "cmd": "40", "state": "committed"}
+          ]
+        },
+        {
+          "label": "s1 = a[0:2]",
+          "role": "ptr=&a[0] cap=4",
+          "icon": "crown",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "10", "state": "committed"},
+            {"idx": 1, "term": 8, "cmd": "20", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "写99", "state": "conflict"},
+            {"idx": 3, "term": 24, "cmd": "空闲", "state": "uncommitted"}
+          ]
+        }
+      ],
+      "callout": "s1 剩余容量 cap-len=2，append(s1, 99) 不触发 growslice，直接覆盖底层 a[2]"
+    },
+    {
+      "label": "(b) 三段切片 s3 := a[0:2:2] 或 slices.Clip：cap 封顶为 2，append 立即分家",
+      "replicas": [
+        {
+          "label": "原底板 a",
+          "role": "a[2]=30 未受损",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "10", "state": "committed"},
+            {"idx": 1, "term": 8, "cmd": "20", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "30", "state": "committed"},
+            {"idx": 3, "term": 24, "cmd": "40", "state": "committed"}
+          ]
+        },
+        {
+          "label": "s4 新底板",
+          "role": "growslice cap=4",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "10", "state": "committed"},
+            {"idx": 1, "term": 8, "cmd": "20", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "99", "state": "committed"},
+            {"idx": 3, "term": 24, "cmd": "0", "state": "uncommitted"}
+          ]
+        }
+      ],
+      "callout": "cap == len 时 append 强制分配新数组并 memmove，彻底切断后续写入的别名副作用"
+    }
+  ],
+  "note": "来源：runtime/slice.go@go1.26；term 栏表示相对首元素的字节偏移（int64 步长 8 B）。"
+}

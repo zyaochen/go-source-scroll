@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "一次分配穿透三层缓存，缺页扩容才碰全局锁",
+  "subtitle": "小对象满槽触发 mcache.refill -> mcentral 无锁 pop/按需清扫 -> pageCache -> mheap.lock 补页",
+  "badge": "分配时序",
+  "width": 1120,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "g", "label": "G / mcache", "role": "每 P 无锁缓存", "tone": "blue", "icon": "server"},
+    {"id": "mc", "label": "mcentral[spc]", "role": "双无锁 spanSet", "tone": "teal", "icon": "crown"},
+    {"id": "pc", "label": "P.pageCache", "role": "64 页 512 KiB", "tone": "green", "icon": "server"},
+    {"id": "mh", "label": "mheap / OS", "role": "5 层树与 mmap", "tone": "amber", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "g", "t": 1.2, "kind": "dot", "label": "nextFreeFast 未命中", "tone": "blue"},
+    {"node": "mc", "t": 3.4, "kind": "dot", "label": "最多清扫 100 span", "tone": "teal"},
+    {"node": "mh", "t": 7.4, "t2": 8.6, "kind": "gc_pause", "label": "持 mheap.lock", "pos": "above", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "g", "to": "mc", "t1": 1.6, "t2": 2.6, "label": "refill -> cacheSpan()", "mono": true, "tone": "blue"},
+    {"from": "mc", "to": "pc", "t1": 4.0, "t2": 5.0, "label": "grow() -> allocSpan(npages<16)", "mono": true, "tone": "teal"},
+    {"from": "pc", "to": "mh", "t1": 5.6, "t2": 6.8, "label": "pcache 空 -> allocToCache(64 页)", "mono": true, "tone": "amber"},
+    {"from": "mh", "to": "pc", "t1": 8.8, "t2": 9.6, "label": "返回 64 页位图（不足则 mmap 64 MiB）", "tone": "green"},
+    {"from": "pc", "to": "g", "t1": 9.8, "t2": 10.6, "label": "初始化 mspan 并装入 mcache", "tone": "blue"}
+  ],
+  "callouts": [
+    {"node": "g", "t": 5.2, "text": "热路径 90%+ 停在第一泳道 nextFreeFast；若 partialSwept 命中则不触及 pageCache 与 mheap.lock。", "side": "bottom", "tone": "green"}
+  ],
+  "note": "来源：runtime/malloc.go、mcache.go、mcentral.go、mheap.go@go1.26"
+}

@@ -1,0 +1,53 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 观测演进：零 STW 指标与常驻飞行记录器",
+  "subtitle": "从 Go 1.0 全停 MemStats 到 Go 1.26 分代追踪与 112 项稳定指标",
+  "badge": "演进链",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "Go 1.0–1.15",
+      "title": "MemStats + pprof + Trace v1",
+      "problem": "生产缺乏统一内建运行时观测入口",
+      "breakthrough": "内建 MemStats、pprof 采样与执行追踪，开箱可读堆与调用栈",
+      "new_pain": "ReadMemStats 全停、BySize 锁死 61 档，Trace CPU 开销达 10–20%",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.16–1.21",
+      "title": "runtime/metrics + 并发栈采 + 帧指针",
+      "problem": "结构体难演进，30 万协程 GoroutineProfile 致 P99 升至 284 ms",
+      "breakthrough": "metrics 零 STW 读数，Go 1.19 并发采栈，Go 1.21 Trace 降 10x 至 1–2%",
+      "new_pain": "Trace 仍需整包载入内存解析，罕见毛刺难预判开启窗口",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.22–1.26",
+      "title": "Trace v2 分代流 + FlightRecorder",
+      "problem": "长运行服务难以在故障前开追踪，GC 与非 GC 停顿难拆分",
+      "breakthrough": "1 s 分代自包含流、10 MiB 环形飞行记录器、112 项分桶指标",
+      "new_pain": "高频率阻塞/锁采样仍有开销，需按指标→剖析→追踪逐级下钻",
+      "tone": "blue"
+    }
+  ],
+  "branches": [
+    {
+      "title": "常驻低开销监控路线",
+      "detail": "runtime/metrics 零 STW 读 162 桶直方图，拆分 stopping/total 与 gc/other",
+      "tone": "green"
+    },
+    {
+      "title": "长尾异常事后取证路线",
+      "detail": "Go 1.25 FlightRecorder 常驻 10 s / 10 MiB 内存环，超阈值再 WriteTo 落盘",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心取舍",
+      "text": "观测工具本身也是运行时负载：每代重构都在削减采集 STW、回溯 CPU 与内存放大。",
+      "tone": "purple"
+    }
+  ],
+  "note": "来源：Go 1.16/1.19/1.21/1.22/1.25/1.26 Release Notes 与 runtime/metrics、runtime/trace 源码。"
+}

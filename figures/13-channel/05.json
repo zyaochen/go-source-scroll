@@ -1,0 +1,67 @@
+{
+  "type": "log_tape",
+  "title": "有缓冲环形队列在满态由接收者代劳替换槽位",
+  "subtitle": "Go 1.6 起满缓冲接收把队头读走，并当场把 sendq 队首数据拷进同一槽位再推进双游标",
+  "badge": "环形流转",
+  "panels": [
+    {
+      "label": "(a) 接收前：cap=4 队列已满（qcount=4, recvx=sendx=1），G3 携值 99 阻塞在 sendq 队首",
+      "replicas": [
+        {
+          "label": "buf[0..3]",
+          "role": "满态环形数组",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 0, "term": 4, "cmd": "v=40", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "v=10 *", "state": "conflict"},
+            {"idx": 2, "term": 2, "cmd": "v=20", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "v=30", "state": "committed"}
+          ]
+        },
+        {
+          "label": "sendq",
+          "role": "阻塞发送者",
+          "icon": "crown",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 0, "term": 5, "cmd": "G3:99", "state": "pending"}
+          ]
+        }
+      ],
+      "callout": "满态时 recvx 与 sendx 指向同一槽位 buf[1]，该槽既是队头也是下一写入点"
+    },
+    {
+      "label": "(b) 接收后：接收者取走 v=10，直接把 G3 的 99 写入 buf[1]，双游标同移至 2 并唤醒 G3",
+      "replicas": [
+        {
+          "label": "buf[0..3]",
+          "role": "仍满 qcount=4",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 0, "term": 4, "cmd": "v=40", "state": "committed"},
+            {"idx": 1, "term": 5, "cmd": "v=99", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "v=20 *", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "v=30", "state": "committed"}
+          ]
+        },
+        {
+          "label": "sendq",
+          "role": "G3 已完成出队",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 0,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "空", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "G3 醒来直接返回成功，无需二次抢锁，彻底阻断过路协程插队"
+    }
+  ],
+  "note": "来源：runtime/chan.go recv()@go1.26.1 与 golang/go#11506"
+}

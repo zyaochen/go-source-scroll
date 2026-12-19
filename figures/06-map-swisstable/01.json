@@ -1,0 +1,53 @@
+{
+  "type": "evolution_chain",
+  "title": "Go Map 三代演化：从桶链搬迁到 Swiss Table 并行探测",
+  "subtitle": "每次底层重构都针对上一代在缓存局部性、负载因子与扩容停顿上的硬天花板",
+  "badge": "演进链",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "Go 1.0",
+      "title": "多级子表哈希",
+      "problem": "初代运行时需要快速交付可用的内建字典",
+      "breakthrough": "分层指针子表实现动态扩充与基本键值语义",
+      "new_pain": "多级间接跳转破坏缓存局部性，吞吐偏低",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.1–1.23",
+      "title": "hmap/bmap 8 槽桶链",
+      "problem": "需压缩指针跳跃并消除整表扩容的长尾卡顿",
+      "breakthrough": "8 槽紧凑桶 + tophash + 每次写搬迁 1–2 旧桶",
+      "new_pain": "81.25% 负载下 20.9% 桶溢出，滞留 oldbuckets",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.24–1.26",
+      "title": "Swiss Table + 可扩展哈希",
+      "problem": "标量逐槽扫描与溢出链表成为 4% CPU 热点",
+      "breakthrough": "8 槽控制字 SIMD 并行匹配，87.5% 负载，1024 槽裂变",
+      "new_pain": "删插循环积累墓碑（Go 1.25 补 pruneTombstones），仍不缩容",
+      "tone": "blue"
+    }
+  ],
+  "branches": [
+    {
+      "title": "内置 Map 路线（Go 1.26 唯一实现）",
+      "detail": "移除 GOEXPERIMENT=noswissmap，单表封顶 1024 槽、微基准提速最高 60%",
+      "tone": "green"
+    },
+    {
+      "title": "并发 sync.Map 路线（Go 1.24 换装）",
+      "detail": "由 read/dirty 双表切换为 16 叉 HashTrieMap，消除预热与全局写锁",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "来源核对",
+      "text": "参数与演进源自 go.dev/blog/swisstable、golang/go#54766 与 Go 1.23/1.24/1.26 源码。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：go.dev/blog/swisstable、golang/go#54766 与 internal/runtime/maps@go1.26"
+}

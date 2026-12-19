@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "阻塞系统调用靠 handoffp 交接 P，慢调绕开 GOMAXPROCS",
+  "subtitle": "常规 syscall 延迟解绑以保快调零开销；阻塞调用或超 10 ms 后交接 P 给新 M，直至 10,000 线程硬上限",
+  "badge": "交接时序",
+  "width": 1120,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "m1", "label": "M1 (陷入 syscall)", "role": "持 G1 执行阻塞调用", "tone": "amber", "icon": "zzz"},
+    {"id": "p0", "label": "P0 (带本地队列)", "role": "含待运行 G2..Gk", "tone": "blue", "icon": "crown"},
+    {"id": "sys", "label": "sysmon / runtime", "role": "巡检与 handoffp", "tone": "purple", "icon": "clock"},
+    {"id": "m2", "label": "M2 (空闲/新建)", "role": "接管 P0 跑剩余 G", "tone": "green", "icon": "server"}
+  ],
+  "events": [
+    {"node": "m1", "t": 1.2, "t2": 7.8, "kind": "gc_pause", "label": "阻塞 I/O 或 cgo", "pos": "above", "tone": "amber"},
+    {"node": "p0", "t": 2.4, "kind": "dot", "label": "P0 置 _Psyscall", "tone": "blue"},
+    {"node": "m2", "t": 9.2, "kind": "crash", "label": "若 M > 10000 致命崩溃", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "m1", "to": "p0", "t1": 0.9, "t2": 2.0, "label": "entersyscall 记录 oldp", "mono": true, "tone": "amber"},
+    {"from": "sys", "to": "p0", "t1": 3.4, "t2": 4.5, "label": "retake(>10ms 或有活)", "mono": true, "tone": "purple"},
+    {"from": "sys", "to": "m2", "t1": 4.8, "t2": 6.0, "label": "handoffp -> startm(P0)", "mono": true, "tone": "green"},
+    {"from": "p0", "to": "m2", "t1": 6.3, "t2": 7.3, "label": "acquirep 继续执行 G2", "tone": "blue"},
+    {"from": "m1", "to": "sys", "t1": 8.0, "t2": 8.9, "label": "exitsyscall 抢不到 P 入全局", "tone": "red", "dashed": true}
+  ],
+  "callouts": [
+    {"node": "m2", "t": 5.5, "text": "entersyscallblock 不等 sysmon，当场 handoffp；无空闲 M 时 newm 触发 checkmcount(10000)。", "side": "bottom", "tone": "red"}
+  ],
+  "note": "来源：runtime/proc.go@go1.25（entersyscall、handoffp、startm、checkmcount）"
+}

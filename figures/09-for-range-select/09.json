@@ -1,0 +1,78 @@
+{
+  "type": "matrix_diff",
+  "title": "make、new、字面量与工厂函数五维分配对照",
+  "subtitle": "对照 Go 1.26.1 编译期脱糖、返回类型、零值状态、栈分配边界与典型误用",
+  "badge": "硬核对照",
+  "width": 1160,
+  "name_col_width": 176,
+  "name_col_title": "构造方式",
+  "columns": ["返回类型与零值", "Go 1.26.1 脱糖目标", "栈分配条件", "实测耗时 / 分配", "适用边界与陷阱"],
+  "rows": [
+    {
+      "name": "make(T, ...)",
+      "subtitle": "slice / map / chan",
+      "badge": "引用头初始化",
+      "tone": "blue",
+      "cells": [
+        "返回 T 本身，内部数组/桶/hchan 就绪",
+        "makeslice / makemap / makechan",
+        "常量 cap <= 64 KiB；变长 <= 32 B；map hint <= 8",
+        "32 B 变长 1.780 ns (0 B)；40 B 10.95 ns (48 B)",
+        "勿用 make([]T, n) 配 append（致 2.30× 内存浪费）"
+      ]
+    },
+    {
+      "name": "new(T)",
+      "subtitle": "零值指针分配",
+      "badge": "任意类型",
+      "tone": "teal",
+      "cells": [
+        "返回 *T，指向清零存储",
+        "栈 stackTempAddr；堆 newobject / zerobase",
+        "未逃逸且 sizeof(T) <= 64 KiB",
+        "new(struct{}) 1.817 ns (0 B, zerobase)",
+        "new(map/chan) 只给 nil 指针，仍需 make"
+      ]
+    },
+    {
+      "name": "new(expr)",
+      "subtitle": "Go 1.26 新增",
+      "badge": "初始值指针",
+      "tone": "green",
+      "cells": [
+        "返回 *T，初始化为 expr 值",
+        "noder 改写为 tmp := expr; &tmp",
+        "同普通局部变量逃逸分析",
+        "逃逸 *int64 6.360 ns (8 B, 1 alloc)",
+        "取代 ptr.To/proto.Int；new(nil) 编译报错"
+      ]
+    },
+    {
+      "name": "&T{...}",
+      "subtitle": "复合字面量取址",
+      "badge": "结构体首选",
+      "tone": "purple",
+      "cells": [
+        "返回 *T，按字段显式初始化",
+        "未逃逸走栈临时变量；逃逸走 ONEW + 赋值",
+        "未逃逸且 sizeof(T) <= 64 KiB",
+        "与 new(T) 逃逸后同级开销",
+        "不支持标量/表达式，Go 1.26 由 new(expr) 补齐"
+      ]
+    },
+    {
+      "name": "NewFoo() 工厂",
+      "subtitle": "业务构造封装",
+      "badge": "不变式守护",
+      "tone": "amber",
+      "cells": [
+        "返回 *Foo 或 (Foo, error)，保证合法初态",
+        "普通函数调用（cost <= 80 可内联）",
+        "内联后由调用方逃逸分析决定",
+        "内联后零额外帧开销",
+        "含必填依赖、锁或默认超时字段时优先使用"
+      ]
+    }
+  ],
+  "note": "来源：cmd/compile/internal/walk/builtin.go、noder/reader.go@go1.26.1 与 calc/09.py。"
+}

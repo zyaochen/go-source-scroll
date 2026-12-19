@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "tiny、small 与 large 三条分配路径在锁与元数据上分化",
+  "subtitle": "Go 1.26 按对象字节数与是否含指针将 mallocgc 拆分为四条独立快慢路径",
+  "badge": "路径对照",
+  "width": 1140,
+  "name_col_width": 196,
+  "name_col_title": "分配路径",
+  "columns": ["尺寸与类型门槛", "缓存与锁路径", "GC 元数据与零化", "典型开销与碎片特征"],
+  "rows": [
+    {
+      "name": "tiny 路径",
+      "subtitle": "mallocgcTiny",
+      "badge": "最轻量",
+      "tone": "green",
+      "cells": [
+        "0 < size < 16 B 且 noscan（无指针）",
+        "直接切当前 P mcache.tiny 16 B 块，全无锁",
+        "noscan 不入 GC 扫描队列；新 16 B 块固定清零",
+        "JSON 基准减 12% 分配次数与 20% 堆，最坏留存 2x"
+      ]
+    },
+    {
+      "name": "small (无 header)",
+      "subtitle": "Noscan / Scan<=512B",
+      "badge": "主力快路径",
+      "tone": "blue",
+      "cells": [
+        "noscan <=32,760 B 或 scan <=512 B",
+        "mcache allocCache 位图无锁；满时走 mcentral 无锁 spanSet",
+        "scan<=512 B 指针位图内嵌 span 末尾（128 B/页）",
+        "67 档细分，>=128 B 档最大浪费封顶在 16.65%"
+      ]
+    },
+    {
+      "name": "small (含 header)",
+      "subtitle": "SmallScanHeader",
+      "badge": "Go 1.22+",
+      "tone": "teal",
+      "cells": [
+        "512 B < size <= 32,760 B 且含指针",
+        "先加 8 B header 再查 size class，路径同 small",
+        "槽首 8 B 存 *_type 指针，就近读取提速 1-3%",
+        "569 B 含指针因 +8 B 升入 640 B 档，浪费跳至 16.7%"
+      ]
+    },
+    {
+      "name": "large 路径",
+      "subtitle": "mallocgcLarge",
+      "badge": "绕过 mcache",
+      "tone": "amber",
+      "cells": [
+        "size > 32,760 B（含指针与否统一走大对象）",
+        "直调 mcache.allocLarge -> mheap.alloc（<16 页试 pageCache）",
+        "类型存 mspan.largeType；分块可抢占清零",
+        "按 8 KiB 整页取整：32,769 B 占 5 页（40,960 B，浪费 20.0%）"
+      ]
+    }
+  ],
+  "note": "来源：runtime/malloc.go、internal/runtime/gc/malloc.go@go1.26 与 calc/16.py"
+}

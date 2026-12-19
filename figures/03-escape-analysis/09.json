@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "四起逃逸真实案例：从悬垂指针到泛型缺标",
+  "subtitle": "安全漏逃致崩溃、回栈放大 unsafe 缺陷、跨包泛型保守上堆与生产结构打包池化四类对照",
+  "badge": "案例对照",
+  "width": 1200,
+  "name_col_width": 225,
+  "name_col_title": "公开事件 / 案例",
+  "columns": ["触发版本与来源", "逃逸机制根因", "实测影响", "工程处置与长期修复"],
+  "rows": [
+    {
+      "name": "Go 1.0.1 延迟闭包漏逃",
+      "subtitle": "golang/go#3545",
+      "badge": "安全漏逃",
+      "tone": "red",
+      "cells": [
+        "Go 1.0 (2012-04)",
+        "T{&i} 经 defer 闭包传出，旧 esc.go 漏标逃逸",
+        "返回后悬垂栈指针被复写致内存损坏",
+        "Go 1.0.1 紧急发布补修闭包地址逃逸"
+      ]
+    },
+    {
+      "name": "x/sys/windows 栈悬垂",
+      "subtitle": "golang/go#73199",
+      "badge": "回栈放大",
+      "tone": "amber",
+      "cells": [
+        "Go 1.25 (2025-04)",
+        "variablemake 把动态切片放栈，暴露 syscall 跨缓冲写裸指针",
+        "TestBuildSecurityDescriptor 读到过期栈指针崩溃",
+        "修正 unsafe 生命期；排障可用 -compile=variablemake"
+      ]
+    },
+    {
+      "name": "跨包泛型缺逃逸摘要",
+      "subtitle": "golang/go#79592",
+      "badge": "保守误逃",
+      "tone": "purple",
+      "cells": [
+        "Go 1.26 (2026-05)",
+        "非内联泛型 shape 函数导出数据缺参数 leaks 标签",
+        "波及约 1% std 与约 2% vitess 函数，调用方缓冲上堆",
+        "补齐泛型实例化逃逸导出摘要或拆出非泛型热路径"
+      ]
+    },
+    {
+      "name": "CockroachDB getBufferPool",
+      "subtitle": "Cockroach Labs 工程复盘",
+      "badge": "池化治理",
+      "tone": "green",
+      "cells": [
+        "CockroachDB 存储路径",
+        "磁盘读解码 4 次独立堆分配，含变长键编码缓冲",
+        "单次请求 4 allocs/op 推高 GC 频率与延迟",
+        "嵌入 [1024]byte 打包为 1 次（-75.0%），再指针池化至 0 次"
+      ]
+    }
+  ],
+  "note": "来源：golang/go#3545、#73199、#79592 与 cockroachlabs.com 工程博客。"
+}

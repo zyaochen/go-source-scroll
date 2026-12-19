@@ -1,0 +1,70 @@
+{
+  "type": "log_tape",
+  "title": "prove 与 lower 把 48 值压至 16 值",
+  "subtitle": "SumPositive (linux/amd64, Go 1.26.1) 在 start、prove/late opt 与 lower 三阶段的关键 SSA 值演进",
+  "badge": "SSA 帧剖面",
+  "width": 1140,
+  "panels": [
+    {
+      "label": "(a) start：11 基本块 / 48 值（43 活）— 完整保留边界检查与未折叠乘法",
+      "replicas": [
+        {
+          "label": "b3 + b6 + b9",
+          "role": "初始通用 SSA",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "Phi i,sum", "state": "normal"},
+            {"idx": 2, "term": 1, "cmd": "IsInBounds", "state": "normal"},
+            {"idx": 3, "term": 1, "cmd": "PanicBounds", "state": "normal"},
+            {"idx": 4, "term": 1, "cmd": "PtrIndex", "state": "normal"},
+            {"idx": 5, "term": 1, "cmd": "Mul64 v,2", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "start 保留所有显式安全检查：b3 分叉到 b7(PanicBounds)，b9 以 Mul64 + Add64 累加"
+    },
+    {
+      "label": "(b) prove + late opt：9 活块 / 22 活值 — 证明越界不可能并做位移强度削减",
+      "replicas": [
+        {
+          "label": "prove -> late",
+          "role": "通用优化后",
+          "icon": "bolt",
+          "tone": "blue",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 2, "cmd": "ArgIntReg", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "First->b6", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "b7 DEAD", "state": "conflict"},
+            {"idx": 4, "term": 2, "cmd": "Lsh64 <<3", "state": "committed"},
+            {"idx": 5, "term": 2, "cmd": "Lsh64 <<1", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "prove 识别归纳变量 v12 ∈ [0, len(xs)) 置 b7 为 DEAD；late opt 把 ×8 与 ×2 转为左移 3 与 1"
+    },
+    {
+      "label": "(c) lower + lowered deadcode：8 活块 / 16 活值（-66.7%）— AMD64 指令融合",
+      "replicas": [
+        {
+          "label": "AMD64 降级",
+          "role": "最终 trim=7 块",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 3, "cmd": "CMPQ len,i", "state": "committed"},
+            {"idx": 2, "term": 3, "cmd": "LEAQ8 ptr,i", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "TESTQ v,v", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": "LEAQ2 sum,v", "state": "committed"},
+            {"idx": 5, "term": 3, "cmd": "ADDQconst 1", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "AMD64.rules 把基址+左移3融成 LEAQ8，把 sum+v<<1 融成单条 LEAQ2，trim 后仅剩 7 个基本块"
+    }
+  ],
+  "note": "来源：Go 1.26.1 实测 GOSSAFUNC=SumPositive+ (linux/amd64) 与 calc/01.py"
+}

@@ -1,0 +1,26 @@
+{
+  "type": "state_machine",
+  "title": "Swiss Table 单表演进：满 8 槽建表，先清墓碑再裂变",
+  "subtitle": "小 Map 省去目录与表头，大 Map 在 growthLeft 归零时先尝试 Go 1.25 墓碑清理，超 1024 槽即分裂",
+  "badge": "单表状态机",
+  "row_height": 176,
+  "states": [
+    {"id": "small", "label": "单组小 Map", "sub": "dirLen=0，<=8 槽直指单 group", "row": 0, "col": 0, "tone": "teal", "icon": "server"},
+    {"id": "table", "label": "单表成长", "sub": "16..1024 槽，7/8 负载上限", "row": 0, "col": 1, "tone": "blue", "icon": "bolt"},
+    {"id": "prune", "label": "pruneTombstones", "sub": "Go 1.25：墓碑>=10% 时原地清空", "row": 1, "col": 0, "tone": "green", "icon": "clock"},
+    {"id": "split", "label": "1024 槽裂变", "sub": "拆为左右两表，localDepth+1", "row": 1, "col": 1, "tone": "amber", "icon": "crown"}
+  ],
+  "transitions": [
+    {"from": "small", "to": "table", "label": "写入第 9 个键", "tone": "blue", "curve": -20},
+    {"from": "table", "to": "prune", "label": "growthLeft==0 且墓碑>=10%", "tone": "green", "curve": -40},
+    {"from": "prune", "to": "table", "label": "释放>=10% 容量继续写", "tone": "green", "curve": -40},
+    {"from": "table", "to": "split", "label": "2*capacity > 1024", "tone": "amber", "curve": 22},
+    {"from": "prune", "to": "split", "label": "可清墓碑不足 10%", "tone": "red", "style": "dashed", "curve": 20}
+  ],
+  "guards_title": "探测与清理不变量（Go 1.25+）",
+  "guards": [
+    "单组小 Map 永不生成墓碑（无探测链需维护），满 8 槽写入才转 16 槽完整表",
+    "pruneTombstones 只清不被任何活键探测路径穿过的墓碑，不移动元素以保全迭代器顺序"
+  ],
+  "note": "来源：internal/runtime/maps/table.go@go1.26（maxTableCapacity=1024）与 golang/go#70886"
+}

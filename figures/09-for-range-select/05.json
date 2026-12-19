@@ -1,0 +1,33 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "select 四条脱糖路径：仅多路分支进 selectgo",
+  "subtitle": "编译器 walkSelectCases 尽量把简单 select 降成零锁或单通道操作，动态多路才经 reflect 汇入",
+  "badge": "编译运行时拓扑",
+  "body_height": 470,
+  "nodes": [
+    {"id": "walk", "label": "walkSelectCases", "tag": "编译器入口", "angle": -90, "tone": "blue", "icon": "crown"},
+    {"id": "p01", "label": "0/1-case", "tag": "block / 直收发", "angle": -18, "tone": "green", "icon": "server"},
+    {"id": "p2", "label": "2-case+default", "tag": "2.834 ns 无锁", "angle": 54, "tone": "teal", "icon": "server"},
+    {"id": "selgo", "label": "runtime.selectgo", "tag": "栈 scase 67.58 ns", "angle": 126, "tone": "purple", "icon": "crown"},
+    {"id": "rfl", "label": "reflect.Select", "tag": "堆 96 B 118.5 ns", "angle": 198, "tone": "amber", "icon": "clock"}
+  ],
+  "groups": [
+    {"label": "编译期零 selectgo 快路径", "members": ["walk", "p01", "p2"], "tone": "green"},
+    {"label": "通用多路复用核心（上限 65,536）", "members": ["walk", "selgo", "rfl"], "tone": "purple"}
+  ],
+  "edges": [
+    {"from": "walk", "to": "p01", "label": "0 路->block; 1 路->15.94 ns", "tone": "green", "curve": 12},
+    {"from": "walk", "to": "p2", "label": "selectnbsend / nbrecv", "tone": "teal", "curve": 14},
+    {"from": "walk", "to": "selgo", "label": "栈分配 [N]scase + [2N]uint16", "tone": "blue", "curve": -14},
+    {"from": "rfl", "to": "selgo", "label": "reflect_rselect 5 allocs", "tone": "amber", "dashed": true, "curve": 16}
+  ],
+  "side_notes": [
+    {
+      "title": "栈 vs 堆分界",
+      "text": "静态 4-case select 仅在栈上占 80 B（0 堆分配），reflect.Select 每轮堆分配 96 B / 5 次、耗时 1.75×。",
+      "tone": "purple"
+    }
+  ],
+  "note": "来源：cmd/compile/internal/walk/select.go 与 runtime/select.go@go1.26.1；calc/09.py。"
+}

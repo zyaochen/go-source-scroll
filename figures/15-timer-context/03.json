@@ -1,0 +1,34 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "每 P 定时堆直连 netpoller，消灭专用协程",
+  "subtitle": "本地 P 轮询、空 P 窃取与 netpoll(delay) 三路协同触发到期定时器",
+  "badge": "协作拓扑",
+  "body_height": 470,
+  "nodes": [
+    {"id": "p0", "label": "P0 (繁忙)", "tag": "timers.check", "angle": -90, "tone": "blue", "icon": "server"},
+    {"id": "p1", "label": "P1 (空闲)", "tag": "stealWork 窃取", "angle": -18, "tone": "teal", "icon": "server"},
+    {"id": "net", "label": "netpoller", "tag": "epoll/kqueue", "angle": 54, "tone": "purple", "icon": "clock"},
+    {"id": "sys", "label": "sysmon", "tag": "timeSleepUntil", "angle": 126, "tone": "amber", "icon": "clock"},
+    {"id": "g", "label": "用户 G", "tag": "Reset/maybeAdd", "angle": 198, "tone": "green", "icon": "crown"}
+  ],
+  "groups": [
+    {"label": "调度器直接执行", "members": ["p0", "p1"], "tone": "blue"},
+    {"label": "无活休眠与兜底", "members": ["net", "sys"], "tone": "purple"}
+  ],
+  "edges": [
+    {"from": "g", "to": "p0", "label": "addHeap / modify", "tone": "green", "curve": 16},
+    {"from": "g", "to": "net", "label": "更早 when -> netpollBreak", "tone": "red", "curve": -18},
+    {"from": "p1", "to": "p0", "label": "Go 1.15 窃取运行中 P 定时器", "tone": "teal", "dashed": true, "curve": 18},
+    {"from": "p1", "to": "net", "label": "netpoll(pollUntil - now)", "tone": "purple", "curve": 14},
+    {"from": "sys", "to": "net", "label": "10 ms 兜底巡检唤醒", "tone": "amber", "dashed": true, "curve": 14}
+  ],
+  "side_notes": [
+    {
+      "title": "wakeTime 双原子快路径",
+      "text": "先读 minWhenModified 再读 minWhenHeap，取较小值算 pollUntil，全程无锁；若新定时器早于 pollUntil，立即调 netpollBreak 提前叫醒。",
+      "tone": "purple"
+    }
+  ],
+  "note": "来源：Go 1.26.1 src/runtime/proc.go (wakeNetPoller / findRunnable) 与 src/runtime/time.go"
+}

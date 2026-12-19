@@ -1,0 +1,29 @@
+{
+  "type": "state_machine",
+  "title": "异步抢占如何借信号注入切出用户协程",
+  "subtitle": "preemptM 经 signalPending 去重发 SIGURG，doSigPreempt 仅在异步安全点压入 asyncPreempt",
+  "badge": "状态机",
+  "width": 1140,
+  "row_height": 175,
+  "states": [
+    {"id": "run", "label": "_Grunning 用户态", "sub": "紧循环运行中，stackguard0 = stackPreempt", "row": 0, "col": 0, "tone": "blue", "icon": "server"},
+    {"id": "sig", "label": "doSigPreempt", "sub": "信号栈校验 wantAsyncPreempt 与安全点", "row": 0, "col": 1, "tone": "amber", "icon": "clock"},
+    {"id": "asm", "label": "asyncPreempt 汇编", "sub": "保存通用与扩展寄存器，调 asyncPreempt2", "row": 0, "col": 2, "tone": "purple", "icon": "server"},
+    {"id": "park", "label": "_Gpreempted", "sub": "preemptStop=true 走 preemptPark 待 suspendG 接管", "row": 1, "col": 1, "tone": "teal", "icon": "zzz"},
+    {"id": "glob", "label": "_Grunnable 入队", "sub": "gopreempt_m 放全局队列（STW 留本地 runnext）", "row": 1, "col": 2, "tone": "green", "icon": "crown"}
+  ],
+  "transitions": [
+    {"from": "run", "to": "sig", "label": "preemptM 发 SIGURG", "tone": "blue", "curve": -18},
+    {"from": "sig", "to": "run", "label": "非安全点：放弃重试", "tone": "red", "style": "dashed", "curve": 46},
+    {"from": "sig", "to": "asm", "label": "pushCall 改写 PC/SP", "tone": "purple", "curve": -16},
+    {"from": "asm", "to": "park", "label": "mcall 进 g0：preemptStop", "tone": "teal", "curve": 24},
+    {"from": "asm", "to": "glob", "label": "mcall 进 g0：时间片抢占", "tone": "green", "curve": 18}
+  ],
+  "guards_title": "isAsyncSafePoint 五道准入门槛（runtime/preempt.go@go1.26.1）",
+  "guards": [
+    "M 状态许可：locks==0、mallocing==0、preemptoff==\"\"、不在 _Gsyscall",
+    "栈余量充足：sp - stack.lo >= asyncPreemptStack，确保装得下寄存器帧",
+    "避开非安全指令：跳过 PCDATA_UnsafePoint、runtime./reflect. 与无指针表汇编"
+  ],
+  "note": "来源：runtime/preempt.go、runtime/signal_unix.go 与 runtime/proc.go@go1.26.1。"
+}

@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 调度器四代演进：从全局锁 GM 到容器感知 GMP",
+  "subtitle": "每一次改造都先拆掉当时的扩展瓶颈，再把问题推进到下一层硬件或容器边界",
+  "badge": "演进链",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.0",
+      "title": "GM 模型与全局互斥锁",
+      "problem": "所有协程创建、切换与唤醒争抢同一把 Sched.Lock",
+      "breakthrough": "支持轻量级 M:N 并发模型，免去每连接一 OS 线程",
+      "new_pain": "8 核下 Vtocc 仅吃满 70% CPU，14% 耗在 futex，每 M 绑 mcache 浪费内存",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.1",
+      "title": "引入 P 与工作窃取（GMP）",
+      "problem": "需要去中心化队列并将 mcache 从阻塞 M 上剥离",
+      "breakthrough": "每 P 独立 256 槽本地队列与 mcache，空 P 窃取半数 G，程序提速 30%-40%",
+      "new_pain": "GOMAXPROCS 仍默认 1，多核机器不开环境变量吃不满算力",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.5–1.24",
+      "title": "默认多核 + runnext 局部性",
+      "problem": "默认单核落后硬件现实，FIFO 队列拉长协程通信尾延迟",
+      "breakthrough": "Go 1.5 默认 GOMAXPROCS=NumCPU；runnext 继承时间片与每 61 轮查全局队列",
+      "new_pain": "容器内误读宿主机物理核数，触发 Linux CFS 100 ms 窗口限流",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.25",
+      "title": "容器感知与动态 GOMAXPROCS",
+      "problem": "容器 CPU limit 与宿主机核数脱节，automaxprocs 下取整会卡死 VPA",
+      "breakthrough": "读取 cgroup 限额取 max(2, ceil(L))，且每秒巡检在线伸缩 P 数组",
+      "new_pain": "高核数空窃取 O(N^2) 与 NUMA 局部性仍是后续演进重点",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "本篇范围（GS-11）",
+      "detail": "聚焦 G/M/P 结构、二层队列、工作窃取、handoffp、自旋线程与 Go 1.25 容器感知",
+      "tone": "blue"
+    },
+    {
+      "title": "下篇延续（GS-12）",
+      "detail": "抢占信号、sysmon 后台监控与 netpoller 网络就绪唤醒详见 GS-12",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "来源核对",
+      "text": "Vtocc 70%/14% 数据引自 Vyukov 2012 设计文档；容器默认公式见 runtime/cgroup_linux.go@go1.25。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Vyukov (2012)、Go 1.1/1.5/1.25 Release Notes 与 runtime/cgroup_linux.go@go1.25"
+}

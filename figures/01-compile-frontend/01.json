@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 编译器四代替换：自举、SSA 与统一 IR",
+  "subtitle": "十六年间每次重构都先拆掉上代遗留的结构瓶颈，再打开下一层优化空间",
+  "badge": "演进链",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.0–1.4",
+      "title": "C 实现 cmd/gc + yacc",
+      "problem": "源自 Plan 9 的 C 工具链语法树单一，优化分散难扩展",
+      "breakthrough": "7 阶段前端实现极快编译，靠 C 编译器构建自身",
+      "new_pain": "C 代码维护负担重，无法共享 Go 工具链与并发能力",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.5–1.6",
+      "title": "纯 Go 自举 + 手写词法语法",
+      "problem": "消除源码树中的全部 C 工具，建立 Go 1.4 引导链",
+      "breakthrough": "1.5 自动转译 9 阶段前端；1.6 淘汰 yacc 改手写 parser",
+      "new_pain": "非地道转译代码令 1.5 编译变慢约 2×，Node 树仍难优化",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.7–1.9",
+      "title": "自研 SSA 后端 + 函数并行编译",
+      "problem": "树形 IR 难以系统化消除公共子表达式与数组越界检查",
+      "breakthrough": "1.7 amd64 / 1.8 全架构切入 SSA（省 CPU 5%–35%）；1.9 并行编译",
+      "new_pain": "旧 typecheck 与多套导出格式难以承载泛型与跨包优化",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.18–1.26",
+      "title": "types2 + Unified IR + PGO",
+      "problem": "泛型令 1.18 编译慢 15%，静态启发式难看清线上热调用",
+      "breakthrough": "1.20 统一 IR 提速 10%；1.22 PGO 交错去虚拟化提速 2%–14%；1.26 达 57 遍",
+      "new_pain": "高阶证明 pass（prove）与宽度校验复杂度持续攀升",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "本篇范围（GS-01）",
+      "detail": "从 .go 源码穿过 syntax、types2、Unified IR、walk 到 SSA 降级",
+      "tone": "blue"
+    },
+    {
+      "title": "后续衔接（GS-02 / GS-03）",
+      "detail": "Plan 9 汇编与寄存器 ABI 见 GS-02；逃逸分析深挖见 GS-03",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "来源核对",
+      "text": "里程碑与提速数据核对自 Go 1.5/1.6/1.7/1.8/1.9/1.18/1.20/1.22/1.26 Release Notes 与 compile.go。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：go.dev/doc/go1.5–go1.26 与 cmd/compile/README.md@go1.26"
+}

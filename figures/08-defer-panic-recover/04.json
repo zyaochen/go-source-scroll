@@ -1,0 +1,31 @@
+{
+  "type": "state_machine",
+  "title": "gopanic 与 recovery：先跑 defer 再退栈",
+  "subtitle": "Go 1.22 起 deferreturn、gopanic 与 Goexit 共享 _panic 状态机；仅在 recover 成功后才跳转退栈",
+  "badge": "展开状态机",
+  "width": 1140,
+  "row_height": 205,
+  "states": [
+    {"id": "normal", "label": "正常执行", "sub": "普通调用栈；正常返回走内联或 deferreturn", "row": 0, "col": 0, "tone": "green", "icon": "server"},
+    {"id": "gopanic", "label": "gopanic 入链", "sub": "panic(nil)->PanicNilError；栈上压入 g._panic", "row": 0, "col": 1, "tone": "amber", "icon": "bolt"},
+    {"id": "unwind", "label": "nextDefer 逆序执行", "sub": "保留崩溃帧在栈上；交错跑位图与 g._defer", "row": 0, "col": 2, "tone": "blue", "icon": "clock"},
+    {"id": "recovered", "label": "mcall(recovery)", "sub": "gorecover 校验 1 个非 wrapper 帧；gogo 跳 deferreturn", "row": 1, "col": 0, "tone": "green", "icon": "crown"},
+    {"id": "nested", "label": "嵌套 panic 入栈", "sub": "defer 内再次 panic；P2.link=P1 接管展开", "row": 1, "col": 1, "tone": "purple", "icon": "bolt"},
+    {"id": "fatal", "label": "fatalpanic 终止", "sub": "preprintpanics -> freezetheworld -> exit(2)", "row": 1, "col": 2, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "normal", "to": "gopanic", "label": "显式/运行时 panic", "tone": "amber", "curve": -14},
+    {"from": "gopanic", "to": "unwind", "label": "p.start / nextFrame", "tone": "blue", "curve": -28},
+    {"from": "unwind", "to": "nested", "label": "defer 内再 panic", "tone": "purple", "curve": -24},
+    {"from": "nested", "to": "unwind", "label": "新 _panic 继续扫", "tone": "purple", "style": "dashed", "curve": 32},
+    {"from": "unwind", "to": "recovered", "label": "p.recovered == true", "tone": "green", "curve": 18},
+    {"from": "recovered", "to": "normal", "label": "清完剩余 defer 返回", "tone": "green", "curve": -26},
+    {"from": "unwind", "to": "fatal", "label": "全部 defer 耗尽", "tone": "red", "curve": 20}
+  ],
+  "guards_title": "状态机不变量（runtime/panic.go@go1.26）",
+  "guards": [
+    "g0 系统栈、mallocing!=0 或 locks!=0 期间的 panic 直接转 throw 不可恢复",
+    "recover 仅在 gopanic 与 gorecover 之间恰隔 1 个非 wrapper 帧时置 p.recovered=true"
+  ],
+  "note": "来源：runtime/panic.go@go1.26（gopanic / nextDefer / gorecover / recovery / fatalpanic）"
+}

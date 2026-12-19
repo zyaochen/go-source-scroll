@@ -1,0 +1,32 @@
+{
+  "type": "spacetime",
+  "title": "跨 ABI0 必刷栈并还原 X15 与 R14",
+  "subtitle": "对照 Go 1.26.1 真实反汇编：直调 ABIInternal 仅 4 B，经 ABIWRAPPER 调 ABI0 需 46 B 翻译与状态恢复",
+  "badge": "调用时序",
+  "width": 1100,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "caller", "label": "Caller (Go)", "role": "ABIInternal", "tone": "blue", "icon": "crown"},
+    {"id": "add", "label": "demo.Add", "role": "ABIInternal 4B", "tone": "green", "icon": "server"},
+    {"id": "wrap", "label": "ABIWRAPPER", "role": "46B 适配器", "tone": "amber", "icon": "clock"},
+    {"id": "asm", "label": "demo.AddAsm", "role": "Plan 9 ABI0", "tone": "purple", "icon": "server"}
+  ],
+  "events": [
+    {"node": "add", "t": 2.1, "kind": "dot", "label": "ADDQ BX, AX (0 访存)", "tone": "green"},
+    {"node": "wrap", "t": 5.3, "kind": "dot", "label": "SUBQ $24,SP 刷 AX/BX", "tone": "amber"},
+    {"node": "asm", "t": 6.6, "kind": "dot", "label": "读 0(FP)/8(FP) 写 16(FP)", "tone": "purple"},
+    {"node": "wrap", "t": 8.0, "kind": "dot", "label": "XORPS X15 + MOVQ TLS,R14", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "caller", "to": "add", "t1": 0.9, "t2": 1.8, "label": "CALL demo.Add (AX, BX)", "mono": true, "tone": "green"},
+    {"from": "add", "to": "caller", "t1": 2.4, "t2": 3.3, "label": "RET (AX)", "mono": true, "tone": "green"},
+    {"from": "caller", "to": "wrap", "t1": 4.2, "t2": 5.0, "label": "CALL AddAsm<ABIInternal>", "mono": true, "tone": "amber"},
+    {"from": "wrap", "to": "asm", "t1": 5.6, "t2": 6.3, "label": "CALL AddAsm<ABI0>", "mono": true, "tone": "purple"},
+    {"from": "asm", "to": "wrap", "t1": 6.9, "t2": 7.6, "label": "RET (结果在 16(SP))", "mono": true, "tone": "purple"},
+    {"from": "wrap", "to": "caller", "t1": 8.4, "t2": 9.3, "label": "MOVQ 16(SP), AX -> RET", "mono": true, "tone": "blue"}
+  ],
+  "callouts": [
+    {"node": "wrap", "t": 6.8, "text": "取汇编函数指针时 reflect.Value.Pointer 返回 46 B 包装器地址而非本体地址；短函数走 ABI0 比内联慢数倍。", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：Go 1.26.1 go tool compile -S (linux/amd64) 与 calc/02.py"
+}

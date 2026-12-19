@@ -1,0 +1,59 @@
+{
+  "type": "log_tape",
+  "title": "tiny 分配器把小于 16 B 的无指针对象挤进同一槽",
+  "subtitle": "按 8/4/2/1 B 保守对齐向 16 B 块内顺序拼装，降低碎片却引入 2x 留存放大边界",
+  "badge": "微小对象打包",
+  "panels": [
+    {
+      "label": "(a) 顺序紧凑打包：(8 B, 4 B, 2 B, 1 B, 1 B) 恰好填满 1 块 16 B，较常规分配省 60.0%",
+      "replicas": [
+        {
+          "label": "tiny 16 B 块",
+          "role": "spanClass=5",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 0, "term": 8, "cmd": "off=0 (8B)", "state": "committed"},
+            {"idx": 8, "term": 4, "cmd": "off=8 (4B)", "state": "committed"},
+            {"idx": 12, "term": 2, "cmd": "off=12 (2B)", "state": "committed"},
+            {"idx": 14, "term": 1, "cmd": "off=14 (1B)", "state": "committed"},
+            {"idx": 15, "term": 1, "cmd": "off=15 (1B)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "5 个独立对象合计 16 B 共用 1 个 class 2 槽；若不走 tiny 需 8+8+8+8+8 = 40 B（省 60.0%）"
+    },
+    {
+      "label": "(b) 对齐空洞与留存代价：(1 B, 8 B) 触发 7 B 补齐，且仅剩 1 B 存活即钉死整块 16 B",
+      "replicas": [
+        {
+          "label": "块 #1（满溢切换）",
+          "role": "off=1 -> 对齐至 8",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "1B 存活", "state": "committed"},
+            {"idx": 1, "term": 7, "cmd": "对齐空洞 7B", "state": "conflict"},
+            {"idx": 8, "term": 8, "cmd": "8B 已死", "state": "pending"}
+          ]
+        },
+        {
+          "label": "块 #2（新块）",
+          "role": "4B + 2B",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 0, "term": 4, "cmd": "off=0 (4B)", "state": "committed"},
+            {"idx": 4, "term": 2, "cmd": "off=4 (2B)", "state": "committed"},
+            {"idx": 6, "term": 10, "cmd": "剩余 10B", "state": "pending"}
+          ]
+        }
+      ],
+      "callout": "注释给出取舍：maxTinySize=16 B 最坏留存浪费 2x（若用 32 B 会放大至 4x）；race 模式下禁用合并"
+    }
+  ],
+  "note": "来源：runtime/malloc.go mallocgcTiny@go1.26 与 calc/16.py 打包模拟"
+}

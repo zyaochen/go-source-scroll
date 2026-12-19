@@ -1,0 +1,52 @@
+{
+  "type": "matrix_diff",
+  "title": "MemStats 与 runtime/metrics：零 STW 与稳定 Schema",
+  "subtitle": "对照 Go 运行时三代指标接口在停顿、演进性、直方图与覆盖面上的差异",
+  "badge": "硬核对照",
+  "width": 1160,
+  "name_col_width": 196,
+  "name_col_title": "接口",
+  "columns": ["采集停顿 (STW)", "Schema 演进能力", "直方图与溢出边界", "按需读取与开销", "Go 1.26 覆盖维度"],
+  "rows": [
+    {
+      "name": "runtime.ReadMemStats",
+      "subtitle": "Go 1.0 起",
+      "badge": "全停旧接口",
+      "tone": "red",
+      "cells": [
+        "每次调 stopTheWorld，高频干扰 GC Pacer",
+        "静态结构体受 Go 1 锁死，BySize 截断于 61 档",
+        "PauseNs[256] 环，5 GC/s 下 51.2 s 溢出丢数",
+        "强制拷贝整结构体，无法裁剪字段",
+        "仅堆分配与 GC 汇总，缺调度与锁指标"
+      ]
+    },
+    {
+      "name": "debug.ReadGCStats",
+      "subtitle": "Go 1.1 起",
+      "badge": "局部统计",
+      "tone": "amber",
+      "cells": [
+        "无全局 STW，仅短持锁拷贝历史切片",
+        "结构体固定，无法平滑增加新维度",
+        "仅返回最近若干次停顿与分位切片",
+        "需调用方复用切片以减少额外分配",
+        "仅覆盖 GC 次数与暂停总时长"
+      ]
+    },
+    {
+      "name": "runtime/metrics.Read",
+      "subtitle": "Go 1.16–1.26",
+      "badge": "零 STW 推荐",
+      "tone": "blue",
+      "cells": [
+        "零 STW，靠 3 槽 consistentHeapStats 同步",
+        "路径:单位字符串 Key，同 Key 的 Kind 永不变",
+        "162 桶 HDR 直方图（1,296 B），覆盖至 1.63 天",
+        "按传入 Sample 切片在 metricsLock 下懒聚合",
+        "112 项指标：CPU、内存、GC、调度、锁、cgo"
+      ]
+    }
+  ],
+  "note": "来源：runtime/mstats.go、runtime/metrics.go、runtime/histogram.go@go1.26 与 Proposal #37112。"
+}

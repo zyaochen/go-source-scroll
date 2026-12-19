@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "闭包逃逸时序：越过 128 B 或重赋值即从栈帧迁堆",
+  "subtitle": "追踪一次含重赋值变量闭包从编译期 SetByval 判定到外层栈帧销毁后仍安全读写的全过程",
+  "badge": "逃逸时序",
+  "width": 1140,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "esc", "label": "escape.flowClosure", "role": "编译期判定", "tone": "purple", "icon": "clock"},
+    {"id": "stk", "label": "外层函数栈帧", "role": "MakeClosure", "tone": "blue", "icon": "server"},
+    {"id": "heap", "label": "Heap mspan", "role": "PAUTOHEAP + funcval", "tone": "amber", "icon": "server"},
+    {"id": "clo", "label": "闭包体 (R26/DX)", "role": "晚于外层返回执行", "tone": "green", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "esc", "t": 1.0, "kind": "dot", "label": "检查 addr/assign/<=128B", "tone": "purple"},
+    {"node": "stk", "t": 6.6, "kind": "crash", "label": "外层返回 · 栈帧销毁", "tone": "red"},
+    {"node": "clo", "t": 9.3, "kind": "dot", "label": "通过 *v 安全递增", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "esc", "to": "stk", "t1": 1.4, "t2": 2.4, "label": "SetByval=false -> PAUTOHEAP", "mono": true, "tone": "purple"},
+    {"from": "stk", "to": "heap", "t1": 2.8, "t2": 3.8, "label": "alloc var box (8B/16B)", "mono": true, "tone": "amber"},
+    {"from": "stk", "to": "heap", "t1": 4.2, "t2": 5.2, "label": "alloc funcval{fn, &v}", "mono": true, "tone": "blue"},
+    {"from": "stk", "to": "clo", "t1": 5.7, "t2": 7.0, "label": "return *funcval", "mono": true, "tone": "blue"},
+    {"from": "clo", "to": "heap", "t1": 7.6, "t2": 8.8, "label": "MOV 8(R26/DX) -> *v", "mono": true, "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "heap", "t": 4.6, "text": "若未重赋值、未取址且 <=128 B，跳过 var box 分配，直接把值写进 funcval；若立即调用则 walk 消除 funcval。", "side": "bottom", "tone": "green"}
+  ],
+  "note": "来源：cmd/compile/internal/escape/escape.go:263 与 walk/closure.go@go1.26.1"
+}

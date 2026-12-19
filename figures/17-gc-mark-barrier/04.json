@@ -1,0 +1,49 @@
+{
+  "type": "matrix_diff",
+  "title": "混合写屏障结合插入与删除语义彻底消除栈重扫",
+  "subtitle": "比较三种写屏障破坏漏标条件的手段、对栈的额外要求以及 STW 代价",
+  "badge": "屏障对照",
+  "width": 1140,
+  "name_col_width": 185,
+  "name_col_title": "写屏障路线",
+  "columns": ["屏障动作", "维护的不变式", "对 Goroutine 栈的要求", "STW 停顿影响"],
+  "rows": [
+    {
+      "name": "Dijkstra 插入屏障",
+      "subtitle": "Go 1.5–1.7",
+      "badge": "破坏条件 1",
+      "tone": "amber",
+      "cells": [
+        "写入 *slot = ptr 时将新指针 ptr 置灰",
+        "强三色不变式（堆内无黑指白）",
+        "栈写不加屏障，活跃栈保持灰色，终止前须重扫",
+        "百万协程下 STW2 栈重扫可达 10–100 ms"
+      ]
+    },
+    {
+      "name": "Yuasa 删除屏障",
+      "subtitle": "快照起始（SATB）",
+      "badge": "破坏条件 2",
+      "tone": "purple",
+      "cells": [
+        "覆盖 *slot 前将被覆盖旧值 *slot 置灰",
+        "弱三色不变式（保住初始存活路径）",
+        "标记开始前须 STW 扫描或快照全部栈",
+        "STW1 与协程数正相关，不适合百万栈规模"
+      ]
+    },
+    {
+      "name": "Go 混合写屏障",
+      "subtitle": "Go 1.8–1.26",
+      "badge": "生产采用",
+      "tone": "green",
+      "cells": [
+        "shade(*slot)；若当前栈未黑再 shade(ptr)；新对象直黑",
+        "弱三色不变式（堆内灰保护 + 栈扫描即黑）",
+        "单栈停顿扫描一次即永久变黑，无需栈重扫",
+        "STW 压至 < 0.1 ms，常见仅 0.01 ms"
+      ]
+    }
+  ],
+  "note": "来源：golang/proposal#17503 与 runtime/mbarrier.go@go1.26"
+}

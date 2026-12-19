@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 定时器四代演进：从全局单堆到懒入堆同步通道",
+  "subtitle": "四次重构依次拆掉全局锁、分片碰撞、专用协程切换与陈旧通道值",
+  "badge": "演进链",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.0 – 1.9",
+      "title": "全局单 4 叉堆 + 单 timerproc",
+      "problem": "全进程所有定时器挤在一把全局锁与单协程上",
+      "breakthrough": "4 叉最小堆简化调度，统一承接 Sleep/After/Ticker",
+      "new_pain": "32 核百万连接下 siftup/down 锁争与 iowait 达 20%",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.10 – 1.13",
+      "title": "64 分片 timersBucket 桶",
+      "problem": "单堆无法随 GOMAXPROCS 多核横向扩展（#15133）",
+      "breakthrough": "按 P ID 模 64 分片，4 核 Reset 提速 6.8x（-85.4%）",
+      "new_pain": "64 条 timerproc 频繁睡醒切核，1ms Ticker 耗 20%-25% CPU",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.14 – 1.22",
+      "title": "每 P 定时堆 + netpoller 集成",
+      "problem": "专用 timerproc 协程导致大量无谓上下文切换（#6239/#27707）",
+      "breakthrough": "消灭 timerproc，调度循环与 netpoll 直接驱动；Ticker 快 99.4%",
+      "new_pain": "缓冲 1 槽通道致 Stop/Reset 留旧值，未到期定时器无法 GC",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.23 – 1.26",
+      "title": "懒入堆 GC + 同步无缓冲通道",
+      "problem": "time.After 循环泄漏内存，Stop/Reset 竞态难写对（#37196/#61542）",
+      "breakthrough": "无阻塞不入堆可立即 GC；sendLock+seq 归零 len/cap 并绝无旧值",
+      "new_pain": "Reset 多一次锁与 drain（+1.9 ns）；AfterFunc 仍入堆须显式停",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "Go 1.15 运行中 P 窃取（#38860）",
+      "detail": "空闲 P 可窃取 CPU 密集 P 上的到期定时器，补平每 P 堆唤醒延迟",
+      "tone": "teal"
+    },
+    {
+      "title": "Go 1.25 synctest 虚拟时钟",
+      "detail": "isFake 定时器挂入测试泡泡堆，全阻塞时瞬时推进虚拟时间",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "版本兼容闸门",
+      "text": "Go 1.23 仅在 go.mod 声明 go 1.23+ 时默认开启新语义；GODEBUG=asynctimerchan=1 可临时回退旧行为。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Go 1.10 (76f4fd8a)、Go 1.14 (6becb033)、Go 1.15 (9b90491e)、Go 1.23–1.26 runtime/time.go 与 calc/15.py"
+}

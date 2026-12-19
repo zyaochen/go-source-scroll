@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 调用约定由栈式 ABI0 切入寄存器化",
+  "subtitle": "从 Go 1.0 统一栈传参到 Go 1.17–1.22 全主流架构寄存器化，再到 Go 1.26 优化 cgo 与 SIMD",
+  "badge": "演进链",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.0–1.16",
+      "title": "纯栈式 ABI0（Plan 9 传统）",
+      "problem": "统一支撑多返回值、动态栈复制与精确 GC 栈位图",
+      "breakthrough": "全部参数与返回值落栈，无 callee-save 寄存器，编译器与反射极简",
+      "new_pain": "即使两数相加也产生 3 次栈访存，6.3% 才免栈参，吞吐受限",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.17",
+      "title": "amd64 切换寄存器 ABIInternal",
+      "problem": "栈传参在高频短函数上拖累性能与代码体积",
+      "breakthrough": "9 整数 + 15 浮点寄存器传参，性能升约 5%、体积缩约 2%，包装器兼容 ABI0",
+      "new_pain": "仅覆及三系统 amd64，且跨 ABI 取函数指针返回包装器地址",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.18–1.22",
+      "title": "arm64 / riscv64 / loong64 全面铺开",
+      "problem": "多核 RISC 架构寄存器充裕，栈传参损失远高于 x86-64",
+      "breakthrough": "1.18 arm64/ppc64 与 1.19 riscv64 提速 10%+；1.21 完善栈切换帧指针；1.22 覆及 loong64",
+      "new_pain": "arm64 尾声帧指针/SP 竞态在异步抢占下触发追踪器崩溃",
+      "tone": "teal"
+    },
+    {
+      "era": "Go 1.24–1.26",
+      "title": "cgo 降耗 + 原生 SIMD 减少手写汇编",
+      "problem": "ABIInternal 无法直跨 C 边界，手写 Plan 9 汇编易踩帧指针与 X15 坑",
+      "breakthrough": "1.24 #cgo noescape/nocallback；1.26 cgo 基线降约 30%，新增 simd/archsimd",
+      "new_pain": "手写 ABI0 汇编与 C 互调仍需严守栈切换与寄存器不变式",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "本篇范围（GS-02）",
+      "detail": "Plan 9 汇编伪寄存器、ABI0 vs ABIInternal、栈帧布局、栈增长序言与 C ABI 边界",
+      "tone": "blue"
+    },
+    {
+      "title": "后续衔接（GS-04 / GS-19）",
+      "detail": "cgo 指针规则与代码生成见 GS-04；连续栈复制与收缩机制见 GS-19",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "演进核心",
+      "text": "Go 拒绝复用 C 平台 ABI：因为切片 3 字、多返回值 3+ 字、动态栈复制与精确 GC 扫描都与 C 假设冲突。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Proposal #27539 / #40724、Go 1.17/1.18/1.19/1.21/1.22/1.24/1.26 Release Notes"
+}

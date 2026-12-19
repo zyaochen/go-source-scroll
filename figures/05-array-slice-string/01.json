@@ -1,0 +1,49 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 切片与字符串四代演进：从手动避坑到编译器栈分配",
+  "subtitle": "从 Go 1.0 到 Go 1.26，围绕扩容平滑度、安全零拷贝与逃逸消除的四次关键转折",
+  "badge": "四代演进",
+  "cols": 4,
+  "steps": [
+    {
+      "era": "Go 1.0–1.17",
+      "title": "1024 断崖与反射头",
+      "problem": "append 超过 1024 从 2x 回落 1.25x；零拷贝被迫强转 reflect.SliceHeader",
+      "breakthrough": "Go 1.17 新增 unsafe.Slice 与切片转数组指针，迈出脱离反射头第一步",
+      "new_pain": "1024 附近非单调扩容；尚无安全提取数据指针原语",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.18",
+      "title": "256 平滑扩容与 Clone",
+      "problem": "大串切片钉死整块响应内存；growslice 在阈值处跳变且非单调",
+      "breakthrough": "CL 347917 设 threshold=256 平滑过渡；新增 strings.Clone 切断底板引用",
+      "new_pain": "零拷贝 string 转换仍缺官方原语；删除元素留尾指针",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.20–1.22",
+      "title": "unsafe 闭环与删尾零化",
+      "problem": "reflect.StringHeader 频发 GC 悬空；slices.Delete 留残余指针致泄漏",
+      "breakthrough": "Go 1.20 补齐 SliceData/String/StringData；1.21 弃用反射头；1.22 删尾清零",
+      "new_pain": "小切片非常量 make 与 append 起步仍频繁落堆",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.25–1.26",
+      "title": "32 B 栈缓冲与 move2heap",
+      "problem": "append 起步 1→2→4 产生大量短命堆碎片，抬高分配器与 GC 负载",
+      "breakthrough": "Go 1.25 非常量 make 与 Go 1.26 append/逃逸切片自动用 32 B 栈上后备存储",
+      "new_pain": "错误 unsafe.Pointer 用法更易暴露，可用 variablemakehash 定位",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "版本基线",
+      "text": "24 B 切片头与 16 B 字符串头十六年未变，真正演化的是扩容曲线、零拷贝原语与编译器逃逸优化。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：Go 1.17/1.18/1.20/1.21/1.22/1.25/1.26 Release Notes 与 runtime/slice.go@go1.26。"
+}

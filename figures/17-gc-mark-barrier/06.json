@@ -1,0 +1,31 @@
+{
+  "type": "spacetime",
+  "title": "并发标记周期只在起止阶段各停一次微秒级 STW",
+  "subtitle": "业务协程与后台标记、协助标记、并发清扫交错运行，STW1 与 STW2 只做状态切换与收尾",
+  "badge": "周期时序",
+  "width": 1140,
+  "lane_height": 98,
+  "nodes": [
+    {"id": "mut", "label": "Mutator G", "role": "业务分配协程", "tone": "blue", "icon": "bolt"},
+    {"id": "bg", "label": "BG Mark Worker", "role": "25% 后台标记", "tone": "green", "icon": "server"},
+    {"id": "ctrl", "label": "GC Controller", "role": "Pacer / 协调器", "tone": "purple", "icon": "crown"},
+    {"id": "swp", "label": "BG Sweeper", "role": "并发清扫", "tone": "teal", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "mut", "t": 1.1, "t2": 1.9, "kind": "gc_pause", "label": "STW1 <0.1ms", "pos": "above", "tone": "red"},
+    {"node": "mut", "t": 5.3, "t2": 6.6, "kind": "gc_pause", "label": "Mark Assist", "pos": "above", "tone": "amber"},
+    {"node": "mut", "t": 7.9, "t2": 8.7, "kind": "gc_pause", "label": "STW2 <0.1ms", "pos": "above", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "ctrl", "to": "mut", "t1": 0.4, "t2": 1.1, "label": "heapLive >= trigger", "mono": true, "tone": "purple"},
+    {"from": "ctrl", "to": "bg", "t1": 1.9, "t2": 2.6, "label": "_GCmark + 开写屏障", "tone": "green"},
+    {"from": "mut", "to": "bg", "t1": 2.9, "t2": 3.7, "label": "wbBuf 刷入灰对象", "tone": "blue"},
+    {"from": "bg", "to": "mut", "t1": 4.4, "t2": 5.2, "label": "偷取 bgScanCredit", "mono": true, "tone": "amber", "dashed": true},
+    {"from": "bg", "to": "ctrl", "t1": 6.9, "t2": 7.7, "label": "gcMarkDone 队列清空", "tone": "green"},
+    {"from": "ctrl", "to": "swp", "t1": 8.7, "t2": 9.6, "label": "_GCoff 关写屏障+清扫", "tone": "teal"}
+  ],
+  "callouts": [
+    {"node": "swp", "t": 5.8, "text": "业务分配超速且无后台信用可偷时，Mutator 在标记期同步执行 Mark Assist 偿还扫描债。", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：runtime/mgc.go 与 runtime/mgcpacer.go@go1.26"
+}

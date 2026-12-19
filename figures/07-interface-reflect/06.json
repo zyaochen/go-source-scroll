@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "reflect.Method.Call 时序：拼帧装箱慢 53 倍",
+  "subtitle": "直接/接口调用走寄存器直跳（1.80–2.10 ns）；reflect.Call 须验类型、查 funcLayout、堆建帧再反射回包（112.00 ns）",
+  "badge": "调用时序",
+  "width": 1140,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "direct", "label": "直接 / 接口调用", "role": "1.80–2.10 ns · 0 alloc", "tone": "green", "icon": "bolt"},
+    {"id": "reflect", "label": "reflect.Value.Call", "role": "参数校验 + 帧拼装", "tone": "amber", "icon": "clock"},
+    {"id": "alloc", "label": "堆帧 / RegArgs", "role": "nout>0 走 unsafe_New", "tone": "red", "icon": "server"},
+    {"id": "callee", "label": "目标函数体 Add()", "role": "实际业务计算", "tone": "blue", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "direct", "t": 1.6, "kind": "commit", "label": "0 alloc 返回", "tone": "green"},
+    {"node": "reflect", "t": 2.0, "kind": "dot", "label": "校验 AssignableTo", "tone": "amber"},
+    {"node": "alloc", "t": 4.2, "t2": 6.0, "kind": "gc_pause", "label": "堆分配 stackArgs + RegArgs 搬运", "pos": "above", "tone": "red"},
+    {"node": "reflect", "t": 8.6, "kind": "dot", "label": "make([]Value, nout) 回包", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "direct", "to": "callee", "t1": 0.6, "t2": 1.2, "label": "寄存器传参 CALL tab.Fun[0]", "tone": "green", "mono": true},
+    {"from": "reflect", "to": "alloc", "t1": 2.4, "t2": 3.8, "label": "funcLayout -> unsafe_New(frametype)", "tone": "amber", "mono": true},
+    {"from": "alloc", "to": "callee", "t1": 6.2, "t2": 7.2, "label": "runtime.reflectcall 跳入目标函数", "tone": "blue", "mono": true},
+    {"from": "callee", "to": "reflect", "t1": 7.4, "t2": 8.4, "label": "typedmemclrpartial + 包装 []Value", "tone": "red"}
+  ],
+  "callouts": [
+    {"node": "reflect", "t": 9.2, "text": "1,000 万次调用：接口 21.0 ms (0 MiB) vs Method(0).Call 1,120.0 ms (381.5 MiB / 3 allocs)，慢 53.3 倍。", "side": "bottom", "tone": "red"}
+  ],
+  "note": "来源：reflect/value.go@go1.26.1（Value.call 第 420–640 行）与 calc/07.py"
+}

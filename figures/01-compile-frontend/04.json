@@ -1,0 +1,23 @@
+{
+  "type": "decision_tree",
+  "title": "内联预算 80 与 PGO 2000 决定是否展开",
+  "subtitle": "cmd/compile/internal/inline/inl.go 按节点成本、调用点热度与调用者体量逐层裁决",
+  "badge": "内联决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "调用点是否命中 PGO 权重前 99% 热边？"},
+    {"id": "r_hot", "kind": "recommend", "label": "放宽热调用预算至 2,000（25.0× 默认）", "detail": "接口热调用同步交错去虚拟化，常见应用提速 2%–14%", "tone": "green"},
+    {"id": "q2", "kind": "question", "label": "无 PGO：被调函数成本是否 <= 80（且非 >= 5,000 节点大调用者）？"},
+    {"id": "r_def", "kind": "recommend", "label": "按默认预算直接内联展开", "detail": "如 SumPositive 成本 42 <= 80；单次普通子调用占 57 点，余量仅 23 点", "tone": "blue"},
+    {"id": "r_no", "kind": "recommend", "label": "保留函数调用帧（或压至大函数上限 20）", "detail": "含 2 次普通调用即达 114 > 80，需拆分热路径或启用 PGO", "tone": "amber"},
+    {"id": "anti", "kind": "antipattern", "label": "反模式：用 -gcflags='-l' 全局禁内联或喂入失真 profile", "detail": "禁内联会连锁阻断逃逸优化与 BCE；失真 profile 会膨胀热路径指令缓存", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "r_hot", "label": "是（default.pgo 命中）", "tone": "green"},
+    {"from": "q1", "to": "q2", "label": "否（无 PGO 或冷边）", "tone": "blue"},
+    {"from": "q2", "to": "r_def", "label": "成本 <= 80", "tone": "blue"},
+    {"from": "q2", "to": "r_no", "label": "超预算或大函数", "tone": "amber"},
+    {"from": "r_hot", "to": "anti", "label": "误用警示", "tone": "red"}
+  ],
+  "note": "来源：cmd/compile/internal/inline/inl.go@go1.26、Go 1.22 Release Notes 与 calc/01.py"
+}

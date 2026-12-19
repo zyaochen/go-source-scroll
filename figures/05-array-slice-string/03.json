@@ -1,0 +1,24 @@
+{
+  "type": "state_machine",
+  "title": "切片头三态转换：nil、空非 nil 与已分配态差异",
+  "subtitle": "同样 len=0 且 cap=0，nil 与空非 nil 在 ptr 地址与 JSON 序列化上表现截然不同",
+  "badge": "三态机",
+  "row_height": 210,
+  "states": [
+    {"id": "nil", "label": "nil 切片", "sub": "ptr=0x0, len=0, cap=0 | JSON: null", "row": 0, "col": 0, "tone": "slate", "icon": "clock"},
+    {"id": "empty", "label": "空非 nil 切片", "sub": "ptr=&zerobase, len=0, cap=0 | JSON: []", "row": 0, "col": 1, "tone": "amber", "icon": "server"},
+    {"id": "alloc", "label": "已分配切片", "sub": "ptr=堆/栈底板, cap>0 (含 s[:0] 留容)", "row": 1, "col": 1, "tone": "blue", "icon": "crown"}
+  ],
+  "transitions": [
+    {"from": "nil", "to": "alloc", "label": "append / make(n>0)", "tone": "blue", "curve": 46},
+    {"from": "alloc", "to": "nil", "label": "s = nil（释放底板）", "tone": "red", "style": "dashed", "curve": 46},
+    {"from": "empty", "to": "alloc", "label": "append 触发 growslice", "tone": "green", "curve": -44},
+    {"from": "alloc", "to": "alloc", "label": "s = s[:0] / clear(s)（留 cap）", "tone": "amber", "curve": 98}
+  ],
+  "guards_title": "空态工程边界（Empty-Slice Guards）",
+  "guards": [
+    "判空一律写 len(s) == 0，不用 s == nil；JSON 需返回 [] 时显式初始化 []T{}",
+    "struct{} 零宽元素 append 永不申请堆内存，所有空/零宽切片共用全局 runtime.zerobase"
+  ],
+  "note": "来源：runtime/slice.go、runtime/malloc.go（zerobase）@go1.26 与 Go 语言规范。"
+}

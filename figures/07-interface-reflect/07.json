@@ -1,0 +1,48 @@
+{
+  "type": "matrix_diff",
+  "title": "直接调用、泛型、接口与反射五维横向对照",
+  "subtitle": "以 1,000 万次方法调用为标尺，横比延迟、堆分配、内联能力、二进制影响与适用边界",
+  "badge": "横向对照",
+  "name_col_title": "调用方式",
+  "name_col_width": 200,
+  "width": 1160,
+  "columns": ["单次耗时 (10M 总计)", "堆分配 / 次", "编译器内联", "链接器 DCE", "典型适用边界"],
+  "rows": [
+    {
+      "name": "直接调用（内联）",
+      "subtitle": "静态目标函数",
+      "badge": "基线",
+      "tone": "green",
+      "cells": ["0.33 ns (3.3 ms)", "0 B / 0 alloc", "完全内联消除帧", "精准裁剪", "热循环核心算子与已知具体类型"]
+    },
+    {
+      "name": "Go 1.18+ 泛型调用",
+      "subtitle": "GCShape + 字典",
+      "badge": "编译期",
+      "tone": "blue",
+      "cells": ["1.80–2.40 ns (18–24 ms)", "0 B / 0 alloc", "值算子可内联", "按实例裁剪", "容器、算法复用，消除 any 断言"]
+    },
+    {
+      "name": "接口调用 / PGO 去虚化",
+      "subtitle": "tab.Fun[i](data)",
+      "badge": "多态默认",
+      "tone": "teal",
+      "cells": ["1.80–2.10 ns (18–21 ms)", "装箱视逃逸定", "PGO 可去虚化内联", "保留接口实现", "按行为分派（io.Reader / Handler）"]
+    },
+    {
+      "name": "reflect.Method(0).Call",
+      "subtitle": "已知索引反射",
+      "badge": "53.3x",
+      "tone": "amber",
+      "cells": ["112.00 ns (1,120 ms)", "40 B / 3 allocs", "不可内联", "全局禁方法 DCE", "低频插件化、RPC 路由绑定"]
+    },
+    {
+      "name": "MethodByName.Call",
+      "subtitle": "按名查找 + 调用",
+      "badge": "113.3x",
+      "tone": "red",
+      "cells": ["238.00 ns (2,380 ms)", "128 B / 5 allocs", "不可内联", "非常量名全禁 DCE", "模板引擎、通用调试器（慎入热路径）"]
+    }
+  ],
+  "note": "来源：calc/07.py（3.0 GHz 参考核）、Go 1.21/1.22 PGO Release Notes 与 reflect/value.go@go1.26.1"
+}

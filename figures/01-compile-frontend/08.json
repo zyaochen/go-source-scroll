@@ -1,0 +1,49 @@
+{
+  "type": "evolution_chain",
+  "title": "编译变慢与误编译倒逼前端完成四次补强",
+  "subtitle": "从 Go 1.5 构建翻倍到 Go 1.26 prove 误编译，工程代价精准映射为下一版架构改造",
+  "badge": "攻防演进",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.5 → 1.9",
+      "title": "自举构建变慢约 2×",
+      "problem": "C 到 Go 自动转译生成非地道结构与冗余分配",
+      "breakthrough": "1.6 手写 parser、1.7 紧凑导出、1.9 包内函数并行编译",
+      "new_pain": "多套前端/导出实现并存，泛型改造阻力大",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.18 → 1.21",
+      "title": "泛型令编译慢约 15%",
+      "problem": "新 types2 类型检查与泛型实例化推高前端耗时",
+      "breakthrough": "1.20 Unified IR 追回最高 10%；1.21 编译器自用 PGO 再快 6%",
+      "new_pain": "大仓库启用 PGO 时逐包解析原始 pprof 拖慢构建",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.20 → 1.23",
+      "title": "PGO 构建耗时翻倍 (+100%)",
+      "problem": "大型构建在每个编译单元重复解析原始 CPU profile",
+      "breakthrough": "1.23 预解析 profile 缓存调用图，额外开销压回个位数%",
+      "new_pain": "生产仍需维护具代表性的周期性 profile 采集流水线",
+      "tone": "green"
+    },
+    {
+      "era": "Go 1.25 → 1.26",
+      "title": "prove 边界与位宽误编译",
+      "problem": "#76355 溢出绕过越界检查；#79874 32 位常量混入 64 位与",
+      "breakthrough": "快速热修回移植（f87aaec 等）+ 推进通用 SSA 位宽强校验",
+      "new_pain": "更强区间证明与零误编译之间需持续形式化测试护栏",
+      "tone": "red"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "Cloudflare wshim 实证",
+      "text": "2024-05 启用 PGO 无代码改动：7 天均值 3,067.83 -> 2,996.78 核（净省 71 核，初期约 97 核 / 3.5%）。",
+      "tone": "green"
+    }
+  ],
+  "note": "来源：go.dev/doc/go1.5/1.18/1.20/1.21/1.23、Cloudflare 博客与 golang/go#76355/#79874"
+}

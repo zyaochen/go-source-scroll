@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 依赖四代演进：从 GOPATH 到 tool 指令",
+  "subtitle": "十六年里 Go 逐步补齐版本隔离、最小版本选择、透明日志校验与可执行工具追踪",
+  "badge": "演进链",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.0–1.4",
+      "title": "GOPATH 全局单版本",
+      "problem": "无版本概念，go get 直拉默认分支 HEAD",
+      "breakthrough": "零配置文件，导入路径直接映射目录与仓库 URL",
+      "new_pain": "同机多项目共享单一源码树，上游提交随时破坏构建",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.5–1.10",
+      "title": "vendor 与 glide / dep 混战",
+      "problem": "需要把依赖快照锁进项目目录隔离变更",
+      "breakthrough": "Go 1.6 默认启用 vendor/，dep 引入 SAT 约束求解与锁文件",
+      "new_pain": "工具碎片化、SAT 求解难解释、嵌套 vendor 引发类型分裂",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.11–1.21",
+      "title": "go.mod + MVS + 代理与校验库",
+      "problem": "消除锁文件分叉与单点仓库下架、篡改风险",
+      "breakthrough": "语义导入版本 + MVS + proxy/sumdb 默认启用 + Go 1.17 剪枝 + 1.21 toolchain",
+      "new_pain": "工具依赖仍靠 tools.go 空导入凑合，代理缓存催生标签脱同步攻击",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.24–1.26",
+      "title": "tool 指令与后量子校验库",
+      "problem": "开发工具链版本漂移与 256 位 ECC 长期抗量子威胁",
+      "breakthrough": "Go 1.24 tool 指令 + 缓存复用；1.25 ignore；1.26.12 sumdb 启用 ML-DSA-44 双签",
+      "new_pain": "共享模块图污染风险仍需 -modfile 隔离，代理防劫持依赖生态联防",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "离线 / 私有交付线",
+      "detail": "go mod vendor + GOPROXY=off + Go 1.14 一致性校验，零外网确定构建",
+      "tone": "teal"
+    },
+    {
+      "title": "多模块协同线",
+      "detail": "Go 1.18 go.work 工作区跨仓联调，不污染提交的 go.mod replace 规则",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心设计取舍",
+      "text": "Go 放弃 SAT 约束求解与独立锁文件，用导入兼容性规则换 O(V+E) 可预测构建。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Go 1.6/1.11/1.13/1.14/1.17/1.21/1.24/1.25 发布说明与 go.dev/blog/go-256ecc-pqc。"
+}

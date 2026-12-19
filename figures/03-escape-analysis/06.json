@@ -1,0 +1,73 @@
+{
+  "type": "matrix_diff",
+  "title": "反射逃逸分界：Go 1.21 后哪些仍必上堆",
+  "subtitle": "reflect.ValueOf 在 Go 1.21 摘掉强制 escapes(i)，但经由 reflect/value.go 拆解仍有六类必逃路径",
+  "badge": "反射对照",
+  "width": 1240,
+  "name_col_width": 250,
+  "name_col_title": "反射调用形态",
+  "columns": ["Go 1.0–1.20", "Go 1.21–1.26", "源码触发点 (reflect/value.go)", "规避或替代方式"],
+  "rows": [
+    {
+      "name": "reflect.ValueOf(x).Kind()",
+      "subtitle": "只读元信息检查",
+      "badge": "已回栈",
+      "tone": "green",
+      "cells": [
+        "必逃逸（入口硬调 escapes(i)）",
+        "不逃逸（Go 1.21 CL 408826）",
+        "ValueOf -> unpackEface 无强制逃逸",
+        "直接内联并留在栈上，零堆分配"
+      ]
+    },
+    {
+      "name": "v.Interface()",
+      "subtitle": "还原空接口",
+      "badge": "仍逃逸",
+      "tone": "red",
+      "cells": [
+        "必逃逸",
+        "仍逃逸（-m 报 escapes to heap）",
+        "valueInterface -> packEface / makeMethodValue",
+        "Go 1.25 起改用 reflect.TypeAssert[T](v)"
+      ]
+    },
+    {
+      "name": "reflect.TypeAssert[T](v)",
+      "subtitle": "Go 1.25 泛型断言",
+      "badge": "零装箱",
+      "tone": "blue",
+      "cells": [
+        "不存在",
+        "避免中间接口装箱分配（Go 1.25+）",
+        "abi.TypeFor[T]() 直接按目标类型拷贝",
+        "热路径替代 v.Interface().(T)"
+      ]
+    },
+    {
+      "name": "Pointer / UnsafeAddr / InterfaceData",
+      "subtitle": "转 uintptr 失踪",
+      "badge": "显式强逃",
+      "tone": "amber",
+      "cells": [
+        "必逃逸",
+        "必逃逸（Moved to heap）",
+        "显式调 escapes(v.ptr) -> dummy.x",
+        "改用 Value.UnsafePointer 或避免转整数"
+      ]
+    },
+    {
+      "name": "Select Send / chansend / mapassign",
+      "subtitle": "动态容器/通道写",
+      "badge": "内容强逃",
+      "tone": "purple",
+      "cells": [
+        "必逃逸",
+        "必逃逸（保护堆/跨协程安全）",
+        "escapes(rc.val) 与 contentEscapes(val)",
+        "热路径用类型化 chan/map 或代码生成"
+      ]
+    }
+  ],
+  "note": "来源：src/reflect/value.go@go1.26.1、go.dev/doc/go1.21 与 go.dev/doc/go1.25。"
+}

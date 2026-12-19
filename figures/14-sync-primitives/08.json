@@ -1,0 +1,73 @@
+{
+  "type": "log_tape",
+  "title": "Pool 借 victim 扛过单轮 GC，无上限大缓冲钉死堆",
+  "subtitle": "两帧对照正常 4 KiB 缓冲跨 GC 平滑复用与 #23199 大缓冲钉死 2.5 GiB 的反转路径",
+  "badge": "生命周期纸带",
+  "panels": [
+    {
+      "label": "(a) Go 1.13+ 正常稳态（32 个 4 KiB 缓冲）：local 降级 victim，活跃工作集 0 次冷分配",
+      "replicas": [
+        {
+          "label": "主池 local",
+          "role": "allPools",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "32 buf 热复用", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "GC1 清为 nil", "state": "uncommitted"},
+            {"idx": 3, "term": 2, "cmd": "Put 回填 32", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": "GC2 再降级", "state": "uncommitted"}
+          ]
+        },
+        {
+          "label": "过渡 victim",
+          "role": "oldPools",
+          "icon": "clock",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "nil（空）", "state": "uncommitted"},
+            {"idx": 2, "term": 2, "cmd": "接管 32 buf", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "Get 救回 0 alloc", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": "闲置对象回收", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "Go 1.12 每轮 GC 全清产生 32 次冷分配（128 KiB 突刺）；Go 1.13+ 靠 victim 让活跃工作集 0 alloc/op，闲置 2 轮 GC 释放"
+    },
+    {
+      "label": "(b) 反模式（#23199）：10 个 256 MiB 缓冲不设上限，1 KiB 小请求反复借还钉死 2.5 GiB",
+      "replicas": [
+        {
+          "label": "无上限 Pool",
+          "role": "cap 无限膨胀",
+          "icon": "crash",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "10x256MiB=2.5G", "state": "conflict"},
+            {"idx": 2, "term": 2, "cmd": "GC1 仍在用", "state": "conflict"},
+            {"idx": 3, "term": 15, "cmd": "GC15 仍钉死", "state": "conflict"},
+            {"idx": 4, "term": 35, "cmd": "约 35 轮才释放", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "fmt 64 KiB 上限",
+          "role": "Put 前丢弃超标",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "cap>64KiB 丢弃", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "GC1 立收 2.5G", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "池顶 <=640KiB", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": "内存降 4,096x", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "Pool 假定所有元素内存代价近似；Put 前检查 cap(buf) > 64 KiB 直接丢弃，是 fmt/print.go 的标准熔断解法"
+    }
+  ],
+  "note": "来源：sync/pool.go、fmt/print.go@go1.26、golang/go#23199 与 calc/14.py"
+}

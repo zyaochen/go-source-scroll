@@ -1,0 +1,30 @@
+{
+  "type": "state_machine",
+  "title": "MVS 菱形选版：只取可达高版本，不拉上游最新",
+  "subtitle": "Main 经 A、B 汇入 C/D/E；MVS 取可达下界最大值，忽略未声明的 D v1.5.0",
+  "badge": "选版状态",
+  "width": 1140,
+  "row_height": 172,
+  "states": [
+    {"id": "main", "label": "Main (Root)", "sub": "require A v1.1.0, B v1.2.0", "row": 0, "col": 0, "tone": "blue", "icon": "crown"},
+    {"id": "a", "label": "A v1.1.0", "sub": "require C v1.2.0, D v1.3.0", "row": 0, "col": 1, "tone": "teal", "icon": "server"},
+    {"id": "b", "label": "B v1.2.0", "sub": "require C v1.4.0, D v1.1.0, E v1.0.0", "row": 1, "col": 0, "tone": "teal", "icon": "server"},
+    {"id": "c_win", "label": "C 选中 v1.4.0", "sub": "max(v1.2.0, v1.4.0) 覆盖 v1.2.0", "row": 1, "col": 1, "tone": "green", "icon": "server"},
+    {"id": "de_win", "label": "D v1.4.0 / E v1.2.0", "sub": "上游 D v1.5.0 与 E v1.4.0 不入选", "row": 1, "col": 2, "tone": "green", "icon": "server"},
+    {"id": "f_prune", "label": "F v1.0.0 (剪枝差)", "sub": "仅 C v1.2.0 依赖；Go 1.17+ 已剪除", "row": 0, "col": 2, "tone": "amber", "icon": "clock"}
+  ],
+  "transitions": [
+    {"from": "main", "to": "a", "label": "v1.1.0", "tone": "blue", "curve": -16},
+    {"from": "main", "to": "b", "label": "v1.2.0", "tone": "blue", "curve": -14},
+    {"from": "a", "to": "c_win", "label": "C v1.2.0 / D v1.3.0", "tone": "amber", "curve": 16},
+    {"from": "b", "to": "c_win", "label": "C v1.4.0 胜出", "tone": "green", "curve": 16},
+    {"from": "c_win", "to": "de_win", "label": "拉升 D v1.4.0, E v1.2.0", "tone": "green", "curve": -16},
+    {"from": "a", "to": "f_prune", "label": "Go 1.16 未剪枝可见", "tone": "amber", "style": "dashed", "curve": -18}
+  ],
+  "guards_title": "MVS 选版不变量（cmd/go/internal/mvs/mvs.go）",
+  "guards": [
+    "并行遍历：BuildList 用 par.Work(10) 并发拉取 .mod，同一路径只留 Max(v1, v2)",
+    "高保真构建：永不因上游发布 v1.5.0 而静默漂移；Go 1.17 剪枝不再遍历未选旧版 C v1.2.0 的传递依赖 F"
+  ],
+  "note": "来源：calc/21.py 菱形算例与 cmd/go/internal/mvs/mvs.go@go1.26.1。"
+}

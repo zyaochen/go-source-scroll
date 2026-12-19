@@ -1,0 +1,70 @@
+{
+  "type": "log_tape",
+  "title": "SetFinalizer 拖两轮，AddCleanup 一轮收",
+  "subtitle": "SetFinalizer 把对象指针传回回调导致复活与环泄漏；Go 1.24 AddCleanup 解耦对象与参数彻底消除复活",
+  "badge": "GC 清理对比",
+  "panels": [
+    {
+      "label": "(a) runtime.SetFinalizer（Go 1.0–1.23）：回调收 ptr 强制复活，至少拖 2 轮 GC，单协程排队且环永久泄漏",
+      "replicas": [
+        {
+          "label": "无环对象",
+          "role": "单对象单回调",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "GC1 不可达", "state": "uncommitted"},
+            {"idx": 2, "term": 1, "cmd": "复活入单队列", "state": "conflict"},
+            {"idx": 3, "term": 2, "cmd": "跑 fn(ptr)", "state": "uncommitted"},
+            {"idx": 4, "term": 2, "cmd": "GC2 才回收", "state": "committed"}
+          ]
+        },
+        {
+          "label": "引用环/值拷贝",
+          "role": "高危静默故障",
+          "icon": "crash",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "A<->B 成环", "state": "conflict"},
+            {"idx": 2, "term": 0, "cmd": "永不回收泄漏", "state": "conflict"},
+            {"idx": 3, "term": 0, "cmd": "值拷贝断关联", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "ABEMA 事故：值拷贝 go-cache 令原 *Cache 提前触发 SetFinalizer 关停 janitor，堆对象 0.65M -> 15.4M 撞穿 8 GiB OOM"
+    },
+    {
+      "label": "(b) runtime.AddCleanup（Go 1.24 新增、Go 1.25 并发执行）：仅传独立 arg，对象一轮 GC 直接回收",
+      "replicas": [
+        {
+          "label": "对象 ptr",
+          "role": "允许内部指针",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "GC1 不可达", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "GC1 直接清扫", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "成环照常回收", "state": "committed"}
+          ]
+        },
+        {
+          "label": "并发清理协程",
+          "role": "Go 1.25 多协程",
+          "icon": "bolt",
+          "tone": "blue",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "收独立 arg", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "并发跑 cleanup", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "Stop() 可取消", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "硬约束：arg == ptr 或闭包捕获 ptr 会触发 panic 或永不执行；可用 GODEBUG=checkfinalizers=1（Go 1.25+）做运行时体检"
+    }
+  ],
+  "note": "来源：golang/go#67535、go.dev/blog/cleanups-and-weak、Go 1.24/1.25 Release Notes、ABEMA 2026-09 复盘"
+}

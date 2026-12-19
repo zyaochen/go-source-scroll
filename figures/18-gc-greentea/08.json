@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "Arena、Weak Map 与 Memory Regions 对照",
+  "subtitle": "从显式释放到隐式作用域与编译期释放，Go 始终把 API 可组合性与内存安全排在前面",
+  "badge": "硬核对照",
+  "width": 1240,
+  "name_col_width": 210,
+  "name_col_title": "机制路线",
+  "columns": ["生命周期与回收时机", "API 传染与组合性", "安全与失效边界", "Go 1.26 当前状态"],
+  "rows": [
+    {
+      "name": "Arena 实验 (#51317)",
+      "subtitle": "GOEXPERIMENT=arenas",
+      "badge": "无限期搁置",
+      "tone": "red",
+      "cells": [
+        "8 MiB Chunk 分配，Free 入隔离区",
+        "*arena.Arena 穿透签名，破坏接口",
+        "释放后误访问页错崩溃；不支持 map",
+        "2023-01 搁置，禁生产，后续拟移除"
+      ]
+    },
+    {
+      "name": "Weak + AddCleanup",
+      "subtitle": "Go 1.24 / 1.25",
+      "badge": "生产可用",
+      "tone": "blue",
+      "cells": [
+        "GC 单周期收主体，并发协程删键",
+        "零签名侵入，支撑 unique 与弱缓存",
+        "<=16 B 微对象可合并；禁 arg 持 ptr",
+        "Go 1.25 并发清理，Go 1.26 增闭环检"
+      ]
+    },
+    {
+      "name": "runtime.SetFinalizer",
+      "subtitle": "Go 1.0 遗留",
+      "badge": "新代码弃用",
+      "tone": "amber",
+      "cells": [
+        "触发对象复活，至少 2 轮 GC 才释放",
+        "每对象限 1 个，限挂分配块首字",
+        "单协程串行易积压；环引用永久泄漏",
+        "官方建议新代码全面改用 AddCleanup"
+      ]
+    },
+    {
+      "name": "Regions / freegc",
+      "subtitle": "#70257 / #74299",
+      "badge": "演进前沿",
+      "tone": "green",
+      "cells": [
+        "region.Do 退出即收；freegc 编译释放",
+        "零签名改动，与 Pool 与逃逸组合",
+        "逃逸自动回退常规 GC，无释放后崩溃",
+        "#70257 草案；#74299 进实验开关"
+      ]
+    }
+  ],
+  "note": "来源：golang/go#51317、#70257、#74299、go.dev/doc/go1.24–1.26 与 runtime/arena.go@go1.26"
+}

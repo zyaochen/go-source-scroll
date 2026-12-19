@@ -1,0 +1,28 @@
+{
+  "type": "state_machine",
+  "title": "Trace v2 与飞行记录器：1 秒分代与环形快照状态",
+  "subtitle": "Go 1.22 分代双缓冲解耦采集与刷盘，Go 1.25 FlightRecorder 在内存中维护固定预算时间窗",
+  "badge": "采集状态机",
+  "row_height": 205,
+  "states": [
+    {"id": "idle", "label": "Disabled", "sub": "traceEnabled=false，热路径仅 1 次原子读", "row": 0, "col": 0, "tone": "slate", "icon": "server"},
+    {"id": "rec", "label": "Recording (gen G)", "sub": "每 M 写 64 KiB traceBuf[gen%2]，1–2% CPU", "row": 0, "col": 1, "tone": "blue", "icon": "clock"},
+    {"id": "adv", "label": "traceAdvance", "sub": "每 1 s 切代至 G+1，无全局 STW 刷旧代", "row": 0, "col": 2, "tone": "amber", "icon": "clock"},
+    {"id": "ring", "label": "Ring Buffer", "sub": "FlightRecorder 保留完整分代，默认 10 s / 10 MiB", "row": 1, "col": 1, "tone": "teal", "icon": "server"},
+    {"id": "snap", "label": "Snapshot WriteTo", "sub": "异常触发时冻结并流式写出自包含 trace", "row": 1, "col": 2, "tone": "green", "icon": "crown"}
+  ],
+  "transitions": [
+    {"from": "idle", "to": "rec", "label": "Start()（极短 STW）", "tone": "blue", "curve": -20},
+    {"from": "rec", "to": "adv", "label": "满 1 s 或 Stop", "tone": "amber", "curve": -38},
+    {"from": "adv", "to": "rec", "label": "切到 G+1 继续录", "tone": "blue", "curve": -38},
+    {"from": "adv", "to": "ring", "label": "完整分代入环淘汰旧代", "tone": "teal", "curve": -16},
+    {"from": "ring", "to": "snap", "label": "超阈值调 WriteTo", "tone": "green", "curve": -26},
+    {"from": "snap", "to": "ring", "label": "导出完继续滚动", "tone": "teal", "style": "dashed", "curve": -26}
+  ],
+  "guards_title": "Trace v2 与 FlightRecorder 内存与一致性约束",
+  "guards": [
+    "双缓冲预算：每活跃 M 占 2 x 64 KiB = 128 KiB（128 个 M 约 16.0 MiB）",
+    "MaxBytes 优先于 MinAge：2.5 MiB/s 速率下 10 MiB 上限自动把窗口收束为 4.0 s"
+  ],
+  "note": "来源：runtime/trace.go、runtime/tracebuf.go、runtime/trace/flightrecorder.go@go1.26 与 calc/20.py。"
+}

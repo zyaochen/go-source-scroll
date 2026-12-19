@@ -1,0 +1,29 @@
+{
+  "type": "spacetime",
+  "title": "可扩展哈希增量裂变：单表拆半封顶 1024 槽且不破迭代",
+  "subtitle": "写入只分裂命中的 1024 槽子表；正在遍历旧表的迭代器保留旧表引用并向新表回查最新值",
+  "badge": "增量扩容时序",
+  "width": 1120,
+  "lane_height": 94,
+  "nodes": [
+    {"id": "writer", "label": "Writer G", "role": "PutSlot 写入", "tone": "blue", "icon": "bolt"},
+    {"id": "dir", "label": "Map Directory", "role": "dirPtr / globalDepth", "tone": "teal", "icon": "server"},
+    {"id": "tab", "label": "Table T2 (1024 槽)", "role": "localDepth=1 -> 2", "tone": "amber", "icon": "server"},
+    {"id": "iter", "label": "Iter 迭代器", "role": "持旧表快照 T2", "tone": "purple", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "tab", "t": 3.5, "t2": 5.5, "kind": "gc_pause", "label": "split 搬迁<=1024 条", "pos": "above", "tone": "amber"},
+    {"node": "dir", "t": 6.0, "kind": "dot", "label": "目录翻倍 2->4", "tone": "teal"},
+    {"node": "tab", "t": 6.4, "kind": "dot", "label": "旧 T2.index=-1", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "iter", "to": "tab", "t1": 0.8, "t2": 1.9, "label": "Init(随机 dirOffset+entryOffset)", "tone": "purple"},
+    {"from": "writer", "to": "dir", "t1": 2.2, "t2": 3.1, "label": "idx = hash >> globalShift", "mono": true, "tone": "blue"},
+    {"from": "tab", "to": "dir", "t1": 5.6, "t2": 6.2, "label": "installTableSplit(left, right)", "mono": true, "tone": "green"},
+    {"from": "iter", "to": "dir", "t1": 7.5, "t2": 8.8, "label": "tab.index==-1 回查 grownKeyElem", "tone": "purple", "dashed": true}
+  ],
+  "callouts": [
+    {"node": "iter", "t": 8.2, "text": "旧表定顺序防重复，新表查存在与新值；NaN 键靠 clearSeq 兜底。", "side": "bottom", "tone": "green"}
+  ],
+  "note": "来源：internal/runtime/maps/map.go 与 table.go@go1.26（installTableSplit / Iter.Next）"
+}

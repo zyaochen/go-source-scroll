@@ -1,0 +1,25 @@
+{
+  "type": "state_machine",
+  "title": "函数序言按帧长分三支路触发栈增长检查",
+  "subtitle": "cmd/internal/obj/x86/obj6.go 按 StackSmall (128 B) 与 StackBig (4096 B) 生成三级保护路径",
+  "badge": "序言状态机",
+  "row_height": 176,
+  "states": [
+    {"id": "entry", "label": "函数入口", "sub": "读 16(R14) 即 g.stackguard0", "row": 0, "col": 0, "tone": "blue", "icon": "server"},
+    {"id": "fast", "label": "开栈执行主体", "sub": "PUSHQ BP; MOVQ SP,BP; SUBQ", "row": 0, "col": 1, "tone": "green", "icon": "crown"},
+    {"id": "spill", "label": "溢写寄存器参数", "sub": "存入调用方预留 spill 槽", "row": 1, "col": 0, "tone": "amber", "icon": "clock"},
+    {"id": "more", "label": "runtime.morestack", "sub": "切 g0 扩容复制或响应抢占", "row": 1, "col": 1, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "entry", "to": "fast", "label": "SP > guard（帧≤128B 直比）", "tone": "green", "curve": -20},
+    {"from": "entry", "to": "spill", "label": "SP ≤ guard / 帧>4096B 下溢 JCS", "tone": "red", "curve": 28},
+    {"from": "spill", "to": "more", "label": "CALL morestack_noctxt", "tone": "amber", "curve": 20},
+    {"from": "more", "to": "entry", "label": "恢复寄存器后 JMP 0 重试", "tone": "blue", "style": "dashed", "curve": -40}
+  ],
+  "guards_title": "三级序言阈值与 NOSPLIT 守卫（Go 1.26.1）",
+  "guards": [
+    "小帧 ≤128 B：CMPQ SP, 16(R14)；中帧 129–4096 B：LEAQ -(frame-128)(SP), R12 后比较；大帧 >4096 B：SUBQ + JCS 防无符号回绕",
+    "NOSPLIT 函数省略检查，静态链总帧受 StackNosplitBase=800 B（扣 8 B 返回 PC 报 792 B）封顶；stackPreempt=0xfffffffffffffade 复用此检查触发协作抢占"
+  ],
+  "note": "来源：src/internal/abi/stack.go、src/runtime/stack.go 与 src/cmd/internal/obj/x86/obj6.go@go1.26"
+}

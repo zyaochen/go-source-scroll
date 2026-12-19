@@ -1,0 +1,27 @@
+{
+  "type": "state_machine",
+  "title": "Gcopystack 与 Gscan 隔离复制与扫描",
+  "subtitle": "通过 atomicstatus 原子状态位互斥，避免并发 GC 扫描与栈搬迁/缩容同时读写旧栈帧",
+  "badge": "状态机涂鸦",
+  "row_height": 170,
+  "states": [
+    {"id": "run", "label": "_Grunning", "sub": "正常执行用户帧", "row": 0, "col": 0, "tone": "green", "icon": "bolt"},
+    {"id": "copy", "label": "_Gcopystack", "sub": "newstack 翻倍搬迁中", "row": 0, "col": 1, "tone": "purple", "icon": "server"},
+    {"id": "scan", "label": "_Gscan | S", "sub": "GC 持有扫描位与栈权", "row": 1, "col": 0, "tone": "blue", "icon": "clock"},
+    {"id": "wait", "label": "preemptShrink", "sub": "非安全点推迟缩栈", "row": 1, "col": 1, "tone": "amber", "icon": "clock"}
+  ],
+  "transitions": [
+    {"from": "run", "to": "copy", "label": "morestack 触发扩栈", "tone": "purple", "curve": -26},
+    {"from": "copy", "to": "run", "label": "copystack 完成恢复", "tone": "green", "curve": -26},
+    {"from": "run", "to": "scan", "label": "GC 暂停并置 _Gscan", "tone": "blue", "curve": -38},
+    {"from": "scan", "to": "wait", "label": "syscall / 异步安全点", "tone": "amber", "curve": -22},
+    {"from": "wait", "to": "run", "label": "下个同步点缩栈恢复", "tone": "green", "style": "dashed", "curve": 28},
+    {"from": "scan", "to": "run", "label": "安全点当场缩栈清位", "tone": "green", "curve": -38}
+  ],
+  "guards_title": "并发安全不变量（runtime/stack.go & mgcmark.go）",
+  "guards": [
+    "处于 _Gcopystack 时 casGToScan 自旋等待，并发 GC 绝不读取正在搬迁的栈",
+    "GC 处于 _GCmark 期间，stackfree 释放的空栈 span 延迟至 GC 结束后再归还 mheap"
+  ],
+  "note": "来源：runtime/stack.go、runtime/mgcmark.go@go1.26"
+}

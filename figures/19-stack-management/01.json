@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 栈四代演进：连续栈终结热分裂并自适应起步",
+  "subtitle": "从 Go 1.0 分段栈到 Go 1.19–1.26 自适应连续栈，每代替换都瞄准上一代的核心瓶颈",
+  "badge": "演进链",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.0–1.2",
+      "title": "分段栈（Segmented Stack）",
+      "problem": "固定 8 MiB OS 线程栈无法支撑十万级并发",
+      "breakthrough": "初始 4 KiB 按需链式挂接新段；Go 1.2 临时升至 8 KiB",
+      "new_pain": "循环跨越段边界反复分配释放，热分裂最慢退化 4.27×",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.3–1.4",
+      "title": "连续栈（Contiguous Stack）",
+      "problem": "热分裂与链式段管理拖垮标准库与高并发服务",
+      "breakthrough": "1.3 试水翻倍拷贝，1.4 去 C 栈后彻底移除分段栈并降回 2 KiB",
+      "new_pain": "百万协程在 STW 阶段同步缩栈，停顿达数十毫秒",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.7–1.14",
+      "title": "并发缩栈 + 无重扫 + 异步抢占",
+      "problem": "STW 栈收缩、栈重扫与无调用死循环拖慢 GC",
+      "breakthrough": "1.7 并发缩栈、1.8 取消栈重扫、1.14 信号抢占转延迟缩栈",
+      "new_pain": "重栈请求协程仍需从 2 KiB 连翻 4 次到 32 KiB",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.19–1.26",
+      "title": "自适应初始栈 + 逃逸优化",
+      "problem": "固定 2 KiB 起步令 gRPC / 微服务高频触发 morestack",
+      "breakthrough": "1.19 按每轮 GC 均摊栈深动态设初始值；1.26 扩展栈上切片",
+      "new_pain": "双峰负载下闲置协程拉低均值，重请求协程仍付 3.9% CPU",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "单栈扩张机制（第 1–3 章）",
+      "detail": "stackguard0 序言、morestack 切 g0 翻倍复制与 1/4 滞回缩容",
+      "tone": "blue"
+    },
+    {
+      "title": "特殊栈与调优边界（第 4–5 章）",
+      "detail": "g0 / gsignal / cgo 线程栈对照，以及双峰退化与 ARM64 大帧事故",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心取舍",
+      "text": "连续栈能成立的唯一前提是逃逸分析：任何逃出当前栈帧树的数据都上堆，保证栈内指针绝不被其他协程持有。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：go.dev/doc/go1.2–go1.26、Contiguous Stacks (2013) 与 runtime/stack.go@go1.26"
+}

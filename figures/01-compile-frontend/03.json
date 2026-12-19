@@ -1,0 +1,35 @@
+{
+  "type": "spacetime",
+  "title": "前端串行构树后，Go 1.9 并行编译包内函数",
+  "subtitle": "单包编译在 noder/middle-end 串行收敛全局信息，进入 compileFunctions 后派发多 goroutine 并行跑 SSA",
+  "badge": "编译时序",
+  "width": 1120,
+  "lane_height": 92,
+  "nodes": [
+    {"id": "fe", "label": "前端解析与检查", "role": "syntax + types2", "tone": "amber", "icon": "clock"},
+    {"id": "me", "label": "中端全局分析", "role": "PGO/inline/escape", "tone": "purple", "icon": "crown"},
+    {"id": "w1", "label": "SSA Worker 1", "role": "ssagen + 54 活跃遍", "tone": "blue", "icon": "bolt"},
+    {"id": "w2", "label": "SSA Worker N", "role": "并行编译其余函数", "tone": "teal", "icon": "bolt"},
+    {"id": "out", "label": "目标文件输出", "role": "obj + Unified 导出", "tone": "green", "icon": "server"}
+  ],
+  "events": [
+    {"node": "fe", "t": 1.2, "kind": "dot", "label": "LoadPackage 构 syntax 树", "tone": "amber", "pos": "above"},
+    {"node": "fe", "t": 2.6, "kind": "commit", "label": "Unified IR 写入/解码", "tone": "amber", "pos": "above"},
+    {"node": "me", "t": 4.2, "kind": "dot", "label": "读 default.pgo + 交错内联", "tone": "purple", "pos": "above"},
+    {"node": "me", "t": 5.5, "kind": "commit", "label": "escape + enqueueFunc 入队", "tone": "purple", "pos": "above"},
+    {"node": "w1", "t": 7.6, "kind": "commit", "label": "walk -> SSA -> genssa", "tone": "blue", "pos": "above"},
+    {"node": "w2", "t": 7.5, "kind": "commit", "label": "并行编译其余函数", "tone": "teal", "pos": "above"},
+    {"node": "out", "t": 9.4, "kind": "commit", "label": "dumpobj 写 .o 与导出段", "tone": "green", "pos": "above"}
+  ],
+  "messages": [
+    {"from": "fe", "to": "me", "t1": 2.8, "t2": 3.8, "label": "ir.Package (全包 IR)", "tone": "purple"},
+    {"from": "me", "to": "w1", "t1": 5.7, "t2": 6.6, "label": "compilequeue 派发", "tone": "blue"},
+    {"from": "me", "to": "w2", "t1": 5.7, "t2": 6.6, "label": "并发派发 (-c=N)", "tone": "teal", "dashed": true},
+    {"from": "w1", "to": "out", "t1": 8.5, "t2": 9.2, "label": "obj.Prog 列表", "tone": "green"},
+    {"from": "w2", "to": "out", "t1": 8.3, "t2": 9.2, "label": "汇聚符号表", "tone": "green", "dashed": true}
+  ],
+  "callouts": [
+    {"node": "w2", "t": 7.5, "text": "Go 1.9 起同一包内多个函数交由后端 worker 并发编译，最大限度吃满多核而不破坏跨函数分析顺序。", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "来源：cmd/compile/internal/gc/main.go@go1.26 与 Go 1.9 Release Notes"
+}

@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "有缓冲、无缓冲、nil 与 select 四类行为与成本",
+  "subtitle": "同步语义、内存分配与 Go 1.26.1 实测开销（Apple M4 Pro，14 P）一目了然",
+  "badge": "四维对照",
+  "width": 1140,
+  "name_col_width": 184,
+  "name_col_title": "形态",
+  "columns": ["发送与接收同步", "内存与锁路径", "Go 1.26.1 实测", "典型用途与陷阱"],
+  "rows": [
+    {
+      "name": "无缓冲 (cap=0)",
+      "subtitle": "强同步握手",
+      "badge": "11.23 M/s",
+      "tone": "blue",
+      "cells": [
+        "收发双方必须同时就绪，接收早于发送完成",
+        "仅 112 B hchan；每次直传加跨栈写屏障",
+        "1 对 1 实测 89.08 ns/op（慢 3.93×）",
+        "强同步信号；超时提前返回易漏发送协程"
+      ]
+    },
+    {
+      "name": "有缓冲 (cap>0)",
+      "subtitle": "解耦异步队列",
+      "badge": "44.11 M/s",
+      "tone": "green",
+      "cells": [
+        "未满不阻塞发、非空不阻塞收，满态按 FIFO 交接",
+        "无指针单次连续分配（cap=64 占 624 B）",
+        "cap=64 实测 22.67 ns/op（快 3.93×）",
+        "削峰解耦；容量过大掩盖背压，单锁仍受限于多核"
+      ]
+    },
+    {
+      "name": "nil channel",
+      "subtitle": "零值禁用态",
+      "badge": "select 开关",
+      "tone": "slate",
+      "cells": [
+        "独立收发永久阻塞；close 直接 panic",
+        "零堆分配，chansend/chanrecv 入口直接 gopark",
+        "select 中直接跳过不入 pollorder/lockorder",
+        "select 动态关闭分支利器；忘记 make 即死锁"
+      ]
+    },
+    {
+      "name": "select 多路",
+      "subtitle": "多锁排序竞态",
+      "badge": "16.2× 锁差",
+      "tone": "amber",
+      "cells": [
+        "随机 pollorder，按 hchan 地址堆排序防死锁",
+        "无就绪时全分支入队，唤醒靠 selectDone CAS 裁决",
+        "14 P 共享空闲 chan 54.65 ns vs 私有 3.37 ns",
+        "多路取消；切忌数百协程 select 同一共享通道"
+      ]
+    }
+  ],
+  "note": "来源：runtime/chan.go、runtime/select.go@go1.26.1 与 calc/13.py 实测"
+}

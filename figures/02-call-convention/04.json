@@ -1,0 +1,38 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "amd64 九整数寄存器覆盖 92.1% 函数传参",
+  "subtitle": "ABIInternal 将 amd64 通用与浮点寄存器划分为传参/返回、固定语义与永久暂存三组，无 callee-save",
+  "badge": "寄存器池",
+  "body_height": 540,
+  "nodes": [
+    {"id": "i1", "label": "RAX/RBX/RCX", "tag": "整数 0..2", "angle": -90, "tone": "blue", "icon": "server"},
+    {"id": "i2", "label": "RDI/RSI/R8", "tag": "整数 3..5", "angle": -38, "tone": "blue", "icon": "server"},
+    {"id": "i3", "label": "R9/R10/R11", "tag": "整数 6..8", "angle": 14, "tone": "blue", "icon": "server"},
+    {"id": "fp", "label": "X0..X14", "tag": "15 浮点槽", "angle": 68, "tone": "teal", "icon": "server"},
+    {"id": "scr", "label": "R12 / R13", "tag": "永久暂存", "angle": 128, "tone": "amber", "icon": "clock"},
+    {"id": "fix", "label": "R14=g / X15=0", "tag": "固定语义", "angle": 185, "tone": "purple", "icon": "crown"},
+    {"id": "stk", "label": "RSP / RBP / RDX", "tag": "栈/帧/闭包", "angle": -138, "tone": "green", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "9 整数参数与返回值（共享）", "members": ["i1", "i2", "i3"], "tone": "blue"},
+    {"label": "运行时固定与帧锚点", "members": ["fix", "stk"], "tone": "purple"}
+  ],
+  "edges": [
+    {"from": "scr", "to": "fix", "label": "序言查 16(R14)", "tone": "amber", "curve": 18},
+    {"from": "i1", "to": "stk", "label": "满 9 槽溢写至栈", "tone": "blue", "dashed": true, "curve": -16}
+  ],
+  "side_notes": [
+    {
+      "title": "kubelet v1.18.8 实证",
+      "text": "0 寄存器（ABI0）仅 6.3% 免栈参；6 寄存器达 87.5%；amd64 9 寄存器达 92.1%（中位总栈 32 B 降至 24 B）；arm64 16 寄存器达 94.9%。",
+      "tone": "blue"
+    },
+    {
+      "title": "ABI0 边界注意",
+      "text": "ABI0 不保证 R14 与 X15；返回 ABIInternal 时由编译器或包装器执行 XORPS X15, X15 与 MOVQ (TLS), R14。",
+      "tone": "red"
+    }
+  ],
+  "note": "来源：src/cmd/compile/abi-internal.md@go1.26 Appendix（kubelet v1.18.8）与 calc/02.py"
+}

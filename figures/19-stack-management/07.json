@@ -1,0 +1,38 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "小栈走每 P 缓存，大栈落 mheap 并交 GC 缩容",
+  "subtitle": "栈分配器按 16 KiB 分界走两级缓存，与 GC 扫描和自适应起始栈闭环协作",
+  "badge": "协作拓扑",
+  "body_height": 470,
+  "nodes": [
+    {"id": "mcache", "label": "P.mcache", "tag": "4 阶 2..16 KiB", "angle": -90, "tone": "blue", "icon": "bolt"},
+    {"id": "pool", "label": "stackpool", "tag": "全局小栈锁池", "angle": -18, "tone": "teal", "icon": "server"},
+    {"id": "large", "label": "stackLarge", "tag": ">=32 KiB 自由表", "angle": 54, "tone": "amber", "icon": "server"},
+    {"id": "mheap", "label": "mheap", "tag": "allocManual 页", "angle": 126, "tone": "slate", "icon": "server"},
+    {"id": "gc", "label": "GC scanstack", "tag": "缩栈 + 均深统计", "angle": 198, "tone": "green", "icon": "crown"}
+  ],
+  "groups": [
+    {"label": "小栈无锁快路径（<= 16 KiB / 32 KiB 上限）", "members": ["mcache", "pool"], "tone": "blue"},
+    {"label": "大栈与回收闭环（>= 32 KiB / GC 末端释页）", "members": ["large", "mheap", "gc"], "tone": "green"}
+  ],
+  "edges": [
+    {"from": "mcache", "to": "pool", "label": "缺页补半 / 满释半", "tone": "blue", "curve": -22},
+    {"from": "pool", "to": "mheap", "label": "32 KiB 手工 span", "tone": "teal", "curve": 18},
+    {"from": "large", "to": "mheap", "label": "GC 后 freeStackSpans", "tone": "amber", "dashed": true, "curve": -20},
+    {"from": "gc", "to": "mcache", "label": "更新 startingStackSize", "tone": "green", "curve": -24}
+  ],
+  "side_notes": [
+    {
+      "title": "两级缓存边界",
+      "text": "64 位 Linux 上 2/4/8/16 KiB 走每 P 无锁 stackcache（单阶上限 32 KiB）；>= 32 KiB 直接走 stackLarge 与 mheap。",
+      "tone": "blue"
+    },
+    {
+      "title": "GC 协同统计",
+      "text": "每轮 GC 扫描汇总各 P 的 scannedStackSize，按均值 + 928 B 向上取 2 的幂刷新 startingStackSize。",
+      "tone": "green"
+    }
+  ],
+  "note": "来源：runtime/stack.go、runtime/malloc.go@go1.26 与 calc/19.py"
+}

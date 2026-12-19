@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "线上 Go 服务卡顿从哪儿查起：四步锁定根因工具",
+  "subtitle": "从 runtime/metrics 分桶出发逐层分叉，避免凭猜测盲采导致二次线上抖动",
+  "badge": "排障决策",
+  "width": 1160,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "先看 /sched/pauses/total/*：单次 STW > 1.0 ms？"},
+    {"id": "o_stw", "kind": "recommend", "label": "拆 stopping vs total 与 gc vs other", "detail": "stopping 长查 CFS 限流/cgo；other 高查 ReadMemStats 与 debug=2", "tone": "amber"},
+    {"id": "q2", "kind": "question", "label": "看 /cpu/classes/gc/mark/assist 占 user > 5.0%？"},
+    {"id": "o_heap", "kind": "recommend", "label": "抓 pprof allocs 与 heap 对比", "detail": "alloc/inuse 比值高削短命分配；比值近 1.0x 查内存泄漏", "tone": "blue"},
+    {"id": "q3", "kind": "question", "label": "/sched/latencies P99 > 5.0 ms 或 mutex wait 抬升？"},
+    {"id": "o_trace", "kind": "recommend", "label": "开 mutex(1%) + FlightRecorder / 5s trace", "detail": "trace 时间轴直接区分锁排队、channel 乒乓与 P 饱和", "tone": "green"},
+    {"id": "o_cpu", "kind": "recommend", "label": "抓 30 s pprof CPU (100 Hz) 火焰图", "detail": "定位热路径算法、序列化或内核系统调用耗时", "tone": "teal"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：生产设 BlockRate=1 或每秒调 ReadMemStats", "detail": "前者在高频 channel 场景放大 CPU 开销，后者每秒注入 STW 干扰 Pacer", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_stw", "label": "是（STW 异常）", "tone": "amber"},
+    {"from": "q1", "to": "q2", "label": "否（< 1 ms）", "tone": "blue"},
+    {"from": "q2", "to": "o_heap", "label": "是（协助偏高）", "tone": "blue"},
+    {"from": "q2", "to": "q3", "label": "否（GC 平稳）", "tone": "green"},
+    {"from": "q3", "to": "o_trace", "label": "是（调度/锁争抢）", "tone": "green"},
+    {"from": "q3", "to": "o_cpu", "label": "否（纯计算慢）", "tone": "teal"},
+    {"from": "o_trace", "to": "warn", "label": "线上避坑", "tone": "red"}
+  ],
+  "note": "来源：Go 1.22–1.26 runtime/metrics、pprof、runtime/trace 与线上排障阈值。"
+}

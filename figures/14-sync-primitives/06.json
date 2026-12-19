@@ -1,0 +1,73 @@
+{
+  "type": "matrix_diff",
+  "title": "五大同步原语在内存模型、快路径与竞争成本上各司其职",
+  "subtitle": "从单字原子指令到 per-P 无锁对象池，每类原语都对应不同的临界区形态与失效边界",
+  "badge": "硬核对照",
+  "width": 1160,
+  "name_col_width": 170,
+  "name_col_title": "原语",
+  "columns": ["内部布局（Go 1.26）", "无竞争快路径", "内存模型保证（ref/mem）", "线上高发陷阱"],
+  "rows": [
+    {
+      "name": "sync/atomic",
+      "subtitle": "Int64 / Pointer[T]",
+      "badge": "顺序一致",
+      "tone": "green",
+      "cells": [
+        "单字 4/8 B，Int64 自动 64 位对齐",
+        "单条 CPU 原子指令，不进调度器",
+        "全程序顺序一致（SeqCst），A 被 B 观测即同步先于 B",
+        "误把多字段不变量拆成多次独立 Load/Store"
+      ]
+    },
+    {
+      "name": "sync.Once",
+      "subtitle": "Once / OnceValue",
+      "badge": "单次初始化",
+      "tone": "teal",
+      "cells": [
+        "done atomic.Bool（首位）+ Mutex",
+        "单次内联 atomic.Load，零锁开销",
+        "f() 返回同步先于任意 once.Do(f) 返回",
+        "重入 Do 死锁；f() panic 后仍置 done=true"
+      ]
+    },
+    {
+      "name": "sync.Mutex",
+      "subtitle": "互斥锁",
+      "badge": "通用默认",
+      "tone": "blue",
+      "cells": [
+        "32 位 state + 32 位 sema（8 B）",
+        "内联 CAS(0->1) 与 Add(-1)，约 32 ns/op",
+        "第 n 次 Unlock 同步先于第 m(>n) 次 Lock 返回",
+        "持锁做 I/O 拖长等待超 1.0 ms，高核下进饥饿模式"
+      ]
+    },
+    {
+      "name": "sync.RWMutex",
+      "subtitle": "读写锁（写者优先）",
+      "badge": "读多长临界",
+      "tone": "amber",
+      "cells": [
+        "Mutex + 双 sema + readerCount/Wait（24 B）",
+        "readerCount.Add(1) 一次原子加，仍触发缓存行弹跳",
+        "Unlock 同步先于 RLock；RUnlock 同步先于下一次 Lock",
+        "递归 RLock 或漏 RUnlock 遇写锁即触发延迟死锁"
+      ]
+    },
+    {
+      "name": "sync.Pool",
+      "subtitle": "临时对象池",
+      "badge": "减 GC 分配",
+      "tone": "purple",
+      "cells": [
+        "local/victim [P]poolLocal（每槽补齐 128 B）",
+        "procPin + 读写本地 private 槽，无锁无原子写",
+        "Put(x)/New() 同步先于返回同一 x 的 Get()",
+        "无上限大缓冲钉死堆内存（#23199）；归还不 Reset 串数据"
+      ]
+    }
+  ],
+  "note": "来源：Go 1.26 src/sync、src/internal/sync/mutex.go 与 go.dev/ref/mem"
+}

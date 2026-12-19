@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "按帧深与 copystack 占比定位溢栈和退化",
+  "subtitle": "结合 64 位 512 MiB 有效栈顶、单帧字节数与 CPU profile 里的 newstack 占比快速分流处置",
+  "badge": "诊断决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "是否出现 stack overflow 或预计递归深度逼近 70% 上限？"},
+    {"id": "o_iter", "kind": "recommend", "label": "改迭代显式栈并加深度硬上限", "detail": "64 B 帧满顶 8,388,593 层（70% 预警 5,872,015）；1 KiB 帧满顶仅 524,287 层", "tone": "red"},
+    {"id": "q2", "kind": "question", "label": "CPU profile 中 runtime.newstack / copystack 占比 > 2.0%？"},
+    {"id": "o_bimodal", "kind": "recommend", "label": "缩减中间件大值帧并核查双峰分布", "detail": "传大结构体指针降帧长；若闲置协程拖低均值，评估协程池复用或降单帧深", "tone": "amber"},
+    {"id": "q3", "kind": "question", "label": "峰值后 /memory/classes/heap/stacks:bytes 长期不回落？"},
+    {"id": "o_shrink", "kind": "recommend", "label": "排查协程泄漏与 GC 频率", "detail": "8 MiB 空闲栈需 12 轮 GC 才缩回 2 KiB；优先查阻塞协程或用 goroutineleak 剖析", "tone": "blue"},
+    {"id": "o_ok", "kind": "recommend", "label": "保持默认连续栈与自适应起始值", "detail": "64 位默认 1 GB 上限与 Go 1.19+ 自适应策略已覆盖常规均匀负载", "tone": "green"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_iter", "label": "是（溢栈风险）", "tone": "red"},
+    {"from": "q1", "to": "q2", "label": "否（无深递归）", "tone": "blue"},
+    {"from": "q2", "to": "o_bimodal", "label": "是（扩栈热点）", "tone": "amber"},
+    {"from": "q2", "to": "q3", "label": "否（CPU 正常）", "tone": "blue"},
+    {"from": "q3", "to": "o_shrink", "label": "是（栈内存高）", "tone": "blue"},
+    {"from": "q3", "to": "o_ok", "label": "否（健康稳态）", "tone": "green"}
+  ],
+  "note": "来源：runtime/stack.go@go1.26、golang/go#77893 与 calc/19.py"
+}

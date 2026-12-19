@@ -1,0 +1,29 @@
+{
+  "type": "spacetime",
+  "title": "sync.Map 换血：从双表全量复制到 16 叉树细粒度写锁",
+  "subtitle": "Go 1.23 读穿 misses 达 len(dirty) 后整表提升，下次写锁全局拷 N 条；Go 1.24 读无锁下行、写只锁父节点",
+  "badge": "并发路径对照",
+  "width": 1120,
+  "lane_height": 94,
+  "nodes": [
+    {"id": "r1", "label": "Reader (1.23)", "role": "Load 穿透路径", "tone": "amber", "icon": "server"},
+    {"id": "m1", "label": "1.23 read+dirty", "role": "全局 mu + misses", "tone": "red", "icon": "clock"},
+    {"id": "r2", "label": "Reader (1.24+)", "role": "HashTrieMap.Load", "tone": "blue", "icon": "bolt"},
+    {"id": "m2", "label": "1.24 16 叉树节点", "role": "每层 4 bit + 子锁", "tone": "green", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "m1", "t": 4.2, "kind": "dot", "label": "misses==N 提升", "tone": "amber"},
+    {"node": "m1", "t": 6.4, "t2": 8.4, "kind": "gc_pause", "label": "dirtyLocked 拷 10 万条", "pos": "above", "tone": "red"},
+    {"node": "m2", "t": 5.0, "kind": "dot", "label": "不相交键并行锁不同子树", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "r1", "to": "m1", "t1": 1.0, "t2": 2.4, "label": "read 未命中 -> 锁 mu 查 dirty", "tone": "amber"},
+    {"from": "r1", "to": "m1", "t1": 2.8, "t2": 4.0, "label": "missLocked() 递增 misses", "mono": true, "tone": "red"},
+    {"from": "r2", "to": "m2", "t1": 1.2, "t2": 2.6, "label": "atomic.Load 沿 4 bit 索引下行", "tone": "blue"},
+    {"from": "r2", "to": "m2", "t1": 5.6, "t2": 7.0, "label": "写只锁叶子父节点 i.mu", "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "m2", "t": 7.8, "text": "N=100,000 时 16 叉树仅 5 层，约 6,250 个独立写锁，且删空自动缩容。", "side": "bottom", "tone": "green"}
+  ],
+  "note": "来源：sync/map.go@go1.23.0、internal/sync/hashtriemap.go@go1.26 与 calc/06.py"
+}

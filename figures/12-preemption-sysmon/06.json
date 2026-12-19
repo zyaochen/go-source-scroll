@@ -1,0 +1,60 @@
+{
+  "type": "log_tape",
+  "title": "netpoller 的 pollDesc 与 128 槽 epoll 批帧",
+  "subtitle": "pollDesc 驻留非堆类型稳定池并用 fdseq 防陈旧事件，Linux epoll 单次最多拉回 128 个事件",
+  "badge": "数据结构帧",
+  "panels": [
+    {
+      "label": "(a) pollDesc.rg / wg 原子信号量四态流转（runtime/netpoll.go，sys.NotInHeap）",
+      "replicas": [
+        {
+          "label": "读等待路径",
+          "role": "netpollblock",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "pdNil (0)", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "pdWait (2)", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "*g 已挂起", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": "pdReady (1)", "state": "pending"}
+          ]
+        },
+        {
+          "label": "先就绪快路径",
+          "role": "CAS 消费",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "pdReady (1)", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "CAS->pdNil", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "免 gopark", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "pollDesc 永不归还 GC 堆（pollBlockSize=4 KiB），靠 fdseq 20 位序列号丢弃复用后的陈旧 epoll 通知"
+    },
+    {
+      "label": "(b) Linux epoll_wait 栈上 128 槽事件数组（var events [128]EpollEvent）",
+      "replicas": [
+        {
+          "label": "events[0..127]",
+          "role": "单次批量上限",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "eventfd 唤醒", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "fd1+fdseq", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "fd2+fdseq", "state": "committed"},
+            {"idx": 127, "term": 1, "cmd": "第 128 槽", "state": "committed"},
+            {"idx": 128, "term": 2, "cmd": "超 128 再调", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "1,000 个并发就绪 socket 至少触发 8 次 epoll_wait；1,500 个需 12 次，2,500 个需 20 次"
+    }
+  ],
+  "note": "来源：runtime/netpoll.go、runtime/netpoll_epoll.go@go1.26.1 与 calc/12.py。"
+}

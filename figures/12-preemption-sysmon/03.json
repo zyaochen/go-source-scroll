@@ -1,0 +1,49 @@
+{
+  "type": "matrix_diff",
+  "title": "协作式、异步信号与 sysmon 抢占三路对照",
+  "subtitle": "三层机制并非互相取代，而是按安全点精确度与触发源协同覆盖全部调度场景",
+  "badge": "三路对照",
+  "width": 1240,
+  "name_col_width": 180,
+  "name_col_title": "抢占通道",
+  "columns": ["触发源与入口", "生效条件与安全点", "紧循环 / 典型延迟", "栈扫描与副作用"],
+  "rows": [
+    {
+      "name": "协作式抢占",
+      "subtitle": "Go 1.2+ stackguard0",
+      "badge": "精确零成本",
+      "tone": "amber",
+      "cells": [
+        "写 stackguard0=stackPreempt (0xfffffade)，函数入口进 newstack",
+        "需到达非内联函数序言，且 canPreemptM 为真",
+        "纯计算紧循环永久失效；正常调用链微秒级让出",
+        "调用点具精确栈位图，无 OS 信号与 EINTR 副作用"
+      ]
+    },
+    {
+      "name": "异步信号抢占",
+      "subtitle": "Go 1.14+ SIGURG",
+      "badge": "专治紧循环",
+      "tone": "blue",
+      "cells": [
+        "preemptM 发 SIGURG（Win 用 SuspendThread）注入 asyncPreempt",
+        "任意非 unsafe-point 用户指令，栈余量够压寄存器帧",
+        "打破纯计算紧循环；GC 主动抢占中位 261 µs（0.3 ms）",
+        "顶帧及寄存器保守扫描；增加慢调用 EINTR（1.15 重试）"
+      ]
+    },
+    {
+      "name": "sysmon 巡检驱动",
+      "subtitle": "独立无 P 监控线程",
+      "badge": "时间片仲裁",
+      "tone": "green",
+      "cells": [
+        "retake 对比 schedtick 与 10 ms 阈值，调 preemptone",
+        "同时置 stackPreempt 并发 SIGURG；慢 syscall 改走 takeP",
+        "20 µs 忙态最坏 10.02 ms；10 ms 退避上限最坏约 20.0 ms",
+        "不占 GOMAXPROCS；受 OS 调度延迟影响；wasm 无 sysmon"
+      ]
+    }
+  ],
+  "note": "来源：runtime/preempt.go、runtime/stack.go、runtime/proc.go@go1.26.1 与 calc/12.py 输出。"
+}

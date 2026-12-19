@@ -1,0 +1,73 @@
+{
+  "type": "matrix_diff",
+  "title": "清理与异常机制对照：Go、Java 与 Rust 取舍",
+  "subtitle": "把确定性作用域清理、异常栈展开与 GC 异步兜底拆开比较，看清 Go 坚持显式 error 返回的边界",
+  "badge": "跨语言对照",
+  "width": 1140,
+  "name_col_width": 196,
+  "name_col_title": "机制",
+  "columns": ["触发作用域与时机", "快路径运行成本", "异常/展开语义", "典型误用陷阱"],
+  "rows": [
+    {
+      "name": "Go defer（1.14+）",
+      "subtitle": "函数级 LIFO",
+      "badge": "5.6 ns/op",
+      "tone": "blue",
+      "cells": [
+        "外层函数返回时（非块级）",
+        "开放编码内联近零开销",
+        "正常返回与 panic 均执行",
+        "写进循环体滞留句柄与堆记录"
+      ]
+    },
+    {
+      "name": "Go panic/recover",
+      "subtitle": "goroutine 级",
+      "badge": "非常规路径",
+      "tone": "amber",
+      "cells": [
+        "仅限不可恢复故障或框架边界",
+        "冷路径扫栈+FUNCDATA，高开销",
+        "不跨协程；throw/fatal 不可捕",
+        "当常规异常用会放大栈展开风险"
+      ]
+    },
+    {
+      "name": "Java try/finally",
+      "subtitle": "块级异常表",
+      "badge": "零开销表驱动",
+      "tone": "purple",
+      "cells": [
+        "语句块退出即刻执行",
+        "无异常时几乎零额外指令",
+        "异常表驱动跨帧展开+栈收集",
+        "高频抛异常抓栈严重拖慢吞吐"
+      ]
+    },
+    {
+      "name": "Rust Drop + Result",
+      "subtitle": "词法块 RAII",
+      "badge": "编译期零成本",
+      "tone": "green",
+      "cells": [
+        "变量离开词法块立即析构",
+        "编译期静态插入，无位图开销",
+        "常规走 Result；panic 可 unwind/abort",
+        "Drop 中再次 panic 触发双恐慌 abort"
+      ]
+    },
+    {
+      "name": "Go 1.24 AddCleanup",
+      "subtitle": "GC 异步兜底",
+      "badge": "1 轮 GC",
+      "tone": "teal",
+      "cells": [
+        "对象不可达后由并发清理协程跑",
+        "不复活对象，不阻塞业务热路径",
+        "进程退出不保证执行，顺序不定",
+        "闭包捕获 ptr 会令对象永久泄漏"
+      ]
+    }
+  ],
+  "note": "来源：Proposal #34481、Go Spec、Go 1.24/1.25 Release Notes、runtime/mcleanup.go@go1.26"
+}

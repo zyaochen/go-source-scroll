@@ -1,0 +1,50 @@
+{
+  "type": "evolution_chain",
+  "title": "四条逃生通道从 Go 1.0 到 1.26 持续收紧边界",
+  "subtitle": "绕过类型系统、跨 C 运行时、离线生成与动态加载的四条路径演进",
+  "badge": "演进链",
+  "cols": 4,
+  "width": 1240,
+  "steps": [
+    {
+      "era": "Go 1.4–1.8",
+      "title": "开闸立规期",
+      "problem": "缺枚举生成、缺 C 指针边界、缺动态扩展",
+      "breakthrough": "1.4 go generate、1.6 cgo 指针规则、1.8 Linux plugin",
+      "new_pain": "SliceHeader 易漏标、cgo 单次百纳秒、plugin 难跨版本",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.14–1.17",
+      "title": "动态校验期",
+      "problem": "unsafe 非法转换隐蔽崩溃，C 回调难安全传 Go 值",
+      "breakthrough": "1.14 -d=checkptr、1.17 unsafe.Add/Slice 与 cgo.Handle",
+      "new_pain": "旧库 bbolt 暴露未对齐访问，C 长持 Go 指针仍缺钉住原语",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.20–1.21",
+      "title": "安全替代期",
+      "problem": "reflect.SliceHeader 退化为 uintptr 躲过 GC 追踪",
+      "breakthrough": "1.20 String/SliceData、1.21 废弃 Header 与 runtime.Pinner",
+      "new_pain": "cgo 传指针默认逃逸到堆，高频小调用仍拖累分配",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.24–1.26",
+      "title": "零逃逸提速期",
+      "problem": "cgo 堆逃逸与工具链依赖管理缺少原生声明",
+      "breakthrough": "1.24 noescape/nocallback 与 tool 指令；1.26 cgo 降开销 30%",
+      "new_pain": "plugin 仍受限三平台且不可卸载，生态转向 RPC 与静态生成",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "口径基线",
+      "text": "来源：Go 1.6/1.8/1.14/1.17/1.20/1.21/1.24/1.26 Release Notes 与 Go 1.26.1 runtime 源码。",
+      "tone": "amber"
+    }
+  ],
+  "note": "导读全景：unsafe、cgo、go:generate 与 plugin 四条逃生通道十六年的演进主线。"
+}

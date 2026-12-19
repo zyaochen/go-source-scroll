@@ -1,0 +1,85 @@
+{
+  "type": "matrix_diff",
+  "title": "六类函数调用开销实测对照：复用差半纳秒，每调分配慢二十倍",
+  "subtitle": "Go 1.26.1 (darwin/arm64, Apple M4 Pro, go:noinline) 微基准与堆分配对照",
+  "badge": "开销矩阵",
+  "width": 1140,
+  "name_col_width": 204,
+  "name_col_title": "调用形态",
+  "columns": ["单次耗时 (相对直调)", "堆分配 (B/op · allocs)", "内联与 PGO 边界", "主要成本来源"],
+  "rows": [
+    {
+      "name": "直接函数 / 直接方法",
+      "subtitle": "AddTop / c.AddPtr",
+      "badge": "1.0× 基准",
+      "tone": "green",
+      "cells": [
+        "0.77–0.78 ns/op (1.0×)",
+        "0 B/op · 0 allocs",
+        "默认内联预算 80，PGO 热点扩至 2000",
+        "纯 BL 直接跳转，无上下文寄存器与间接寻址"
+      ]
+    },
+    {
+      "name": "方法表达式 (间接)",
+      "subtitle": "(*Counter).AddPtr",
+      "badge": "1.0× 复用",
+      "tone": "teal",
+      "cells": [
+        "0.77 ns/op (1.0×)",
+        "0 B/op · 0 allocs",
+        "PGO -d=pgodevirtualize=2 可去虚拟化",
+        "静态 RODATA funcval，单态 BTB 预测全命中"
+      ]
+    },
+    {
+      "name": "复用闭包 (值 / 引用)",
+      "subtitle": "1×int64 捕获后复用",
+      "badge": "1.0× 复用",
+      "tone": "blue",
+      "cells": [
+        "0.76–0.77 ns/op (1.0×)",
+        "0 B/op · 0 allocs (复用期)",
+        "含上下文闭包暂未进 PGO 去虚拟化 (#64675)",
+        "调用前装 R26/DX，单次读 8(R26) 被乱序执行掩盖"
+      ]
+    },
+    {
+      "name": "复用方法值 (-fm)",
+      "subtitle": "c.AddPtr 绑定后复用",
+      "badge": "1.6× 蹦床",
+      "tone": "amber",
+      "cells": [
+        "1.27 ns/op (1.6×)",
+        "0 B/op · 0 allocs (复用期)",
+        "多跳一层 (*Counter).AddPtr-fm 蹦床",
+        "R26+8 取 .this 后二次调用本体，多 +0.50 ns"
+      ]
+    },
+    {
+      "name": "每调新建方法值",
+      "subtitle": "*T (16 B) vs 64 B T",
+      "badge": "15×–21×",
+      "tone": "red",
+      "cells": [
+        "11.72 ns (15.2×) / 16.01 ns (20.8×)",
+        "16 B (1a) / 80 B (1a)",
+        "若返回 iter.Seq 未消除逃逸可慢 10.8× (#80714)",
+        "每次调用走堆分配 funcval 并拷贝 8 B 或 64 B 接收者"
+      ]
+    },
+    {
+      "name": "新建 4-string 引用闭包",
+      "subtitle": "4 个重赋值 string",
+      "badge": "69.8× · 5a",
+      "tone": "red",
+      "cells": [
+        "53.72 ns/op (69.8×)",
+        "112 B/op · 5 allocs",
+        "string 含指针跳过 tiny 块，触 GC 写屏障与扫描",
+        "48 B funcval + 4×16 B 独立堆箱，放大分配与 GC 税"
+      ]
+    }
+  ],
+  "note": "来源：Go 1.26.1 实测基准、golang/go#80714 与 calc/10.py 复算汇总"
+}

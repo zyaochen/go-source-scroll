@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "方法表达式与方法值四维对照：语法差一字，分配差一截",
+  "subtitle": "对照 Go 1.26.1 编译期脱糖产物、堆内存分配与调用期蹦床开销",
+  "badge": "方法对照",
+  "width": 1140,
+  "name_col_width": 196,
+  "name_col_title": "绑定形式",
+  "columns": ["函数签名与接收者", "funcval 与堆分配", "调用蹦床与实测耗时", "nil 语义与求值时机"],
+  "rows": [
+    {
+      "name": "方法表达式",
+      "subtitle": "T.M / (*T).M",
+      "badge": "零分配",
+      "tone": "green",
+      "cells": [
+        "接收者前置为显式首参 func(*T, int64) int64",
+        "静态 RODATA 单字 funcval，0 B / 0 alloc",
+        "无 -fm 蹦床，间接调用 0.77 ns/op（可直调内联）",
+        "无隐式绑定；对 nil *T 调值方法由 (*T).M 调 panicwrap"
+      ]
+    },
+    {
+      "name": "指针方法值",
+      "subtitle": "p.M (接收者 *T)",
+      "badge": "16 B 堆",
+      "tone": "blue",
+      "cells": [
+        "隐去接收者 func(int64) int64，闭包内保存 8 B 指针",
+        "逃逸时堆上分 16 B (SC2, 1 alloc) 存 {fn, p}",
+        "走 (*T).M-fm 蹦床，复用 1.27 ns/op，每调建 11.72 ns",
+        "建值即定 p 指针值；p 指向对象被 funcval 持续保活"
+      ]
+    },
+    {
+      "name": "值方法值",
+      "subtitle": "v.M (64 B 结构体 T)",
+      "badge": "80 B 堆",
+      "tone": "amber",
+      "cells": [
+        "隐去接收者 func(int64) int64，建值时整体值拷贝",
+        "64 B 接收者 + 8 B fn = 72 B -> SC7 80 B (1 alloc)",
+        "走 T.M-fm 蹦床，每调新建 + 调用达 16.01 ns/op",
+        "后续修改原变量 v 不影响已绑定的副本快照"
+      ]
+    },
+    {
+      "name": "接口方法值",
+      "subtitle": "r.Read (16 B 接口)",
+      "badge": "早检 nil",
+      "tone": "purple",
+      "cells": [
+        "隐去接收者 func([]byte) (int, error)，存 16 B iface",
+        "8 B fn + 16 B iface = 24 B (SC3, 1 alloc)",
+        "走 iface.M-fm 蹦床，间接查 itab.fun[i] 再跳目标",
+        "walkMethodValue 在建值点即插 OCHECKNIL 立刻 panic"
+      ]
+    }
+  ],
+  "note": "来源：cmd/compile/internal/walk/closure.go@go1.26.1 与 calc/10.py 实测汇总"
+}

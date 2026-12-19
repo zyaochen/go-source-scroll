@@ -1,0 +1,32 @@
+{
+  "type": "spacetime",
+  "title": "四路 select 时序：均匀随机选路，不按源码顺序优先",
+  "subtitle": "100,000 次全就绪实测四路均约 25.0%（chi2=1.493）；单 select 无法保证 ctx.Done 优先",
+  "badge": "时序漫话",
+  "width": 1120,
+  "lane_height": 90,
+  "nodes": [
+    {"id": "g", "label": "selectgo G", "role": "调用协程", "tone": "blue", "icon": "crown"},
+    {"id": "c0", "label": "ch0 / Done", "role": "就绪通道 0", "tone": "green", "icon": "server"},
+    {"id": "c1", "label": "ch1", "role": "就绪通道 1", "tone": "teal", "icon": "server"},
+    {"id": "c2", "label": "ch2", "role": "就绪通道 2", "tone": "amber", "icon": "server"},
+    {"id": "c3", "label": "ch3 / Busy", "role": "就绪通道 3", "tone": "red", "icon": "server"}
+  ],
+  "events": [
+    {"node": "g", "t": 1.2, "kind": "dot", "label": "洗牌 pollorder", "tone": "blue"},
+    {"node": "g", "t": 2.4, "kind": "dot", "label": "sellock 锁 4 路", "tone": "purple"},
+    {"node": "g", "t": 5.8, "kind": "dot", "label": "下轮随机重洗", "tone": "blue"},
+    {"node": "c3", "t": 8.8, "kind": "dot", "label": "取消后仍 50.4% 选中", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "g", "to": "c2", "t1": 2.8, "t2": 3.8, "label": "轮1命中 ch2 (24.83%)", "tone": "amber"},
+    {"from": "c2", "to": "g", "t1": 4.0, "t2": 4.9, "label": "bufrecv + selunlock", "mono": true, "tone": "amber"},
+    {"from": "g", "to": "c0", "t1": 6.2, "t2": 7.1, "label": "轮2命中 ch0 (25.07%)", "tone": "green"},
+    {"from": "g", "to": "c3", "t1": 7.4, "t2": 8.5, "label": "Done vs Busy 误中 Busy", "tone": "red", "dashed": true}
+  ],
+  "callouts": [
+    {"node": "c0", "t": 3.8, "text": "四路 100,000 次：25,068 / 25,036 / 24,834 / 25,062（最大偏差 0.17 pp）", "side": "bottom", "tone": "green"},
+    {"node": "c3", "t": 6.5, "text": "要优先退出：先跑非阻塞 select { case <-ctx.Done(): return default: }", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：Go 1.26.1 实测与 calc/09.py 输出（chi2=1.493 < 7.815，df=3）。"
+}

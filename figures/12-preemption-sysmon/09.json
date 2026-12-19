@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "协程卡死或尾延迟抬头时的抢占与轮询排障树",
+  "subtitle": "从 STW 停顿、10 ms 周期抖动、EpollWait 高 CPU 与 EINTR 报错四条征兆快速定界",
+  "badge": "排障决策",
+  "width": 1160,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "CPU Profile 显示大量时间耗在 runtime.netpoll / EpollWait？"},
+    {"id": "o_ep", "kind": "recommend", "label": "升级 Go 1.25+ 并按核拆分进程", "detail": "Go 1.25 单 P pollingNet 消锁争；单机超千并发就绪 socket 按 8 容器拆分压回 128 槽内", "tone": "blue"},
+    {"id": "q2", "kind": "question", "label": "GC STW 极长或单核纯计算循环完全不切换？"},
+    {"id": "o_loop", "kind": "recommend", "label": "查 asyncpreemptoff 与非安全点", "detail": "确认未设 GODEBUG=asyncpreemptoff=1，排查纯汇编/cgo 长循环或旧版 Go <=1.13", "tone": "amber"},
+    {"id": "q3", "kind": "question", "label": "请求 P99 呈 10 ms 整数倍台阶或报 EINTR/SIGURG 异常？"},
+    {"id": "o_fair", "kind": "recommend", "label": "查 10 ms 时间片与 runnext 占核", "detail": "go tool trace 看连续 10 ms CPU 片段；拆分长计算或限制并发防普通 G 排队", "tone": "green"},
+    {"id": "o_sig", "kind": "antipattern", "label": "误拦截 SIGURG 或裸调 syscall 未重试 EINTR", "detail": "升级 Go 1.15+ 自动重试 os/net EINTR；自管信号监控忽略 syscall.SIGURG；ARM64 升级至 Go 1.23.12+/1.24.6+/1.25+", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_ep", "label": "是（>20% CPU）", "tone": "blue"},
+    {"from": "q1", "to": "q2", "label": "否", "tone": "ink"},
+    {"from": "q2", "to": "o_loop", "label": "是（卡死/STW 长）", "tone": "amber"},
+    {"from": "q2", "to": "q3", "label": "否", "tone": "ink"},
+    {"from": "q3", "to": "o_fair", "label": "10 ms 台阶", "tone": "green"},
+    {"from": "q3", "to": "o_sig", "label": "EINTR/SIGURG 崩溃", "tone": "red"}
+  ],
+  "note": "来源：Go 1.14/1.15/1.25 release notes、#65064、#37942、#73259 与 runtime/proc.go@go1.26.1。"
+}

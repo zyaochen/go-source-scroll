@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 函数值四代演进：从动态生成代码到 PGO 去虚拟化",
+  "subtitle": "十六年里 Go 用静态数据结构替代运行时机器码生成，并逐步打通闭包内联与热路径去虚拟化",
+  "badge": "演进链",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.0 (2012)",
+      "title": "运行时动态代码生成",
+      "problem": "间接函数值约定直接指向可执行指令，无法附带捕获环境",
+      "breakthrough": "堆上动态发射机器码蹦床，把自由变量压栈后跳转函数体",
+      "new_pain": "违反 W^X 安全策略、禁用于沙箱/iOS，且不支持方法值与 reflect 接口化",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.1 (2013)",
+      "title": "funcval 间接层 + DX 上下文寄存器",
+      "problem": "须在不把函数值扩成双字胖指针的前提下彻底移除 JIT 蹦床",
+      "breakthrough": "函数值恒为单字 *funcval，首字存 fn PC，调用前载入 DX/R26；引入方法值",
+      "new_pain": "非直接调用仍需经上下文寄存器跳转，且闭包与方法值难以内联",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.17–1.18",
+      "title": "寄存器 ABI + 闭包内联 + 统一 funcval",
+      "problem": "栈传参与 go/defer 带参帧拷贝拖慢热调用并复杂化运行时",
+      "breakthrough": "ABIInternal 改寄存器传参；含闭包函数可内联；newproc 统一仅收 *funcval",
+      "new_pain": "内联克隆闭包产生不同代码指针；for 循环变量仍跨迭代共享单槽",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.22–1.26",
+      "title": "loopvar 独立箱 + PGO 函数去虚拟化",
+      "problem": "循环闭包共享变量频发事故；高阶函数回调阻断内联与栈分配",
+      "breakthrough": "Go 1.22 循环变量按迭代独立分配；-d=pgodevirtualize=2 特化热点函数值",
+      "new_pain": "含上下文闭包 (#64675) 与 iter.Seq 方法值 (#80714) 去虚拟化仍在演进",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "静态零分配路径",
+      "detail": "非捕获闭包与方法表达式降为 RODATA 单字 funcval，立即调用闭包走 directClosureCall",
+      "tone": "teal"
+    },
+    {
+      "title": "动态反射路径",
+      "detail": "reflect.MakeFunc 与 Value.Method 复用 makeFuncCtxt 前缀与 makeFuncStub 汇编桩",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心不变量",
+      "text": "自 Go 1.1 起函数值永远是 1 个机器字（*funcval），既保原子读取宽度又让无捕获函数零堆分配。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：golang.org/s/go11func、Go 1.1/1.17/1.22/1.26 release notes、cmd/compile/internal/devirtualize/pgo.go@go1.26.1"
+}

@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "四条 Go 编译路线在前端、后端与速度间的取舍",
+  "subtitle": "横向对比标准 gc、gccgo、gollvm 与 TinyGo 的前端实现、中间表示、运行时与适用边界",
+  "badge": "路线对照",
+  "width": 1140,
+  "name_col_width": 150,
+  "name_col_title": "编译器路线",
+  "columns": ["前端与 IR", "优化与后端", "运行时与 ABI", "核心优势与代价"],
+  "rows": [
+    {
+      "name": "gc (cmd/compile)",
+      "subtitle": "官方默认",
+      "badge": "自举 SSA",
+      "tone": "blue",
+      "cells": [
+        "纯 Go：syntax -> types2 -> Unified IR -> ir.Node",
+        "自研线性时间 SSA（57 遍）+ PGO，无外部依赖",
+        "标准 runtime，静态链接，精确栈指针位图，ABIInternal",
+        "编译极快、与 GC/栈复制深度协同；极少激进向量化"
+      ]
+    },
+    {
+      "name": "gccgo",
+      "subtitle": "GCC 体系",
+      "badge": "共享前端",
+      "tone": "amber",
+      "cells": [
+        "C++ gofrontend -> GCC GENERIC IR",
+        "完整 GCC 优化管道，覆盖极广 CPU 架构",
+        "libgo（默认动态链接 libgo.so），贴近传统 C ABI",
+        "密集计算与长尾架构强；编译慢且版本通常滞后主线"
+      ]
+    },
+    {
+      "name": "gollvm",
+      "subtitle": "LLVM 子项目",
+      "badge": "桥接 LLVM",
+      "tone": "purple",
+      "cells": [
+        "复用 C++ gofrontend + C++ 桥接器转 LLVM IR",
+        "LLVM 优化管道与代码生成（driver: llvm-goc）",
+        "共享 libgo 与传统 C ABI，可与 Clang 生态互操作",
+        "借力 LLVM 生态与优化；依赖 C++ 构建链、非主流生产默认"
+      ]
+    },
+    {
+      "name": "TinyGo",
+      "subtitle": "嵌入式/Wasm",
+      "badge": "全程序 LLVM",
+      "tone": "green",
+      "cells": [
+        "标准库 go/* + x/tools/go/ssa -> LLVM IR",
+        "全程序单步编译 + 编译期全局求值 + Clang/LLD 管道",
+        "轻量定制运行时、可选 GC、{typecode,val} 接口",
+        "极小二进制适配 MCU/Wasm；增量编译慢、非完整标准库"
+      ]
+    }
+  ],
+  "note": "来源：cmd/compile/README.md、go.dev/doc/install/gccgo、go.googlesource.com/gollvm 与 tinygo.org"
+}

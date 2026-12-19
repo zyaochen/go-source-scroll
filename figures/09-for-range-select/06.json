@@ -1,0 +1,73 @@
+{
+  "type": "log_tape",
+  "title": "selectgo 双序帧：随机轮询保公平，地址升序防死锁",
+  "subtitle": "同一组 4-case 栈数组 [8]uint16 拆为两半：前 4 槽洗牌轮询，后 4 槽堆排地址去重加锁",
+  "badge": "双序剖面",
+  "panels": [
+    {
+      "label": "(a) 编译器打包 selv [4]scase（send 在前、recv 在后），pollorder 经 cheaprandn 随机洗牌",
+      "replicas": [
+        {
+          "label": "scases[0..3]",
+          "role": "64 B 栈数组",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "S cB 0x30", "state": "committed"},
+            {"idx": 1, "term": 0, "cmd": "R cA 0x10", "state": "committed"},
+            {"idx": 2, "term": 0, "cmd": "R cC 0x20", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "R cA 0x10", "state": "committed"}
+          ]
+        },
+        {
+          "label": "pollorder",
+          "role": "Fisher-Yates",
+          "icon": "clock",
+          "tone": "teal",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "case 2", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "case 0", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "case 3", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "case 1", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "Pass 1 沿 pollorder 随机扫就绪分支；nil 通道跳过不占槽位"
+    },
+    {
+      "label": "(b) lockorder 原地堆排序按 hchan 地址升序，sellock 相邻去重防自锁与 AB-BA 死锁",
+      "replicas": [
+        {
+          "label": "lockorder",
+          "role": "O(n log n)",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 0, "term": 2, "cmd": "c1: 0x10", "state": "committed"},
+            {"idx": 1, "term": 2, "cmd": "c3: 0x10*", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "c2: 0x20", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "c0: 0x30", "state": "committed"}
+          ]
+        },
+        {
+          "label": "sellock 实锁",
+          "role": "去重 3 把锁",
+          "icon": "server",
+          "tone": "purple",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 0, "term": 2, "cmd": "lock 0x10", "state": "committed"},
+            {"idx": 1, "term": 2, "cmd": "skip 0x10", "state": "empty"},
+            {"idx": 2, "term": 2, "cmd": "lock 0x20", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "lock 0x30", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "解锁 selunlock 逆序扫描 lockorder，相邻同通道同样跳过，避免重复解锁"
+    }
+  ],
+  "note": "来源：runtime/select.go@go1.26.1（sellock / selunlock / selectgo）。"
+}

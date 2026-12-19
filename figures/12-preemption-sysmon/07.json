@@ -1,0 +1,31 @@
+{
+  "type": "spacetime",
+  "title": "epoll_wait 就绪后经 injectglist 交接的时序",
+  "subtitle": "单线程 pollingNet 避免多核争锁，就绪协程优先唤醒空闲 P，再由本地或全局队列消化",
+  "badge": "时序漫话",
+  "width": 1140,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "kern", "label": "Linux epoll", "role": "EPOLLET + eventfd", "tone": "purple", "icon": "server"},
+    {"id": "poller", "label": "轮询 M (P1)", "role": "pollingNet=1", "tone": "blue", "icon": "clock"},
+    {"id": "idle", "label": "空闲 P0", "role": "npidle 待命", "tone": "green", "icon": "crown"},
+    {"id": "g", "label": "I/O 协程 G", "role": "_Gwaiting->运行", "tone": "amber", "icon": "zzz"}
+  ],
+  "events": [
+    {"node": "g", "t": 1.0, "t2": 3.4, "kind": "gc_pause", "label": "_Gwaiting (pd.rg=*g)", "pos": "above", "tone": "amber"},
+    {"node": "poller", "t": 3.6, "kind": "dot", "label": "netpollready 批收集", "tone": "blue"},
+    {"node": "idle", "t": 6.8, "kind": "dot", "label": "startm 唤醒领活", "tone": "green"},
+    {"node": "g", "t": 8.4, "kind": "dot", "label": "P0 执行 Read 续跑", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "g", "to": "kern", "t1": 0.6, "t2": 1.3, "label": "EAGAIN -> gopark", "mono": true, "tone": "amber"},
+    {"from": "poller", "to": "kern", "t1": 2.0, "t2": 2.8, "label": "epoll_wait(128, delay)", "mono": true, "tone": "blue"},
+    {"from": "kern", "to": "poller", "t1": 3.0, "t2": 3.6, "label": "返回就绪 fd 批 + eventfd", "tone": "purple"},
+    {"from": "poller", "to": "idle", "t1": 4.8, "t2": 6.2, "label": "injectglist -> startIdle", "mono": true, "tone": "green"},
+    {"from": "idle", "to": "g", "t1": 7.0, "t2": 8.2, "label": "casgstatus(_Grunnable)->gogo", "mono": true, "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "poller", "t": 5.4, "text": "Go 1.25 用 sched.pollingNet.Swap(1)==0 将非阻塞轮询收口为单 P，消除 192 核内核锁风暴。", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "来源：runtime/proc.go findRunnable()/injectglist() 与 runtime/netpoll_epoll.go@go1.26.1。"
+}

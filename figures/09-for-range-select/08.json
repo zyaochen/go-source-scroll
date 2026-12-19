@@ -1,0 +1,27 @@
+{
+  "type": "state_machine",
+  "title": "select 三趟状态机：轮询未中入队，CAS 裁决唤醒退队",
+  "subtitle": "Pass 1 尝试零休眠成交，Pass 2 全分支挂 sudog 休眠，唤醒后 Pass 3 重锁清理其余队列",
+  "badge": "状态机涂鸦",
+  "row_height": 170,
+  "states": [
+    {"id": "p1", "label": "Pass 1 轮询", "sub": "sellock 后按 pollorder 查就绪", "row": 0, "col": 0, "tone": "blue", "icon": "server"},
+    {"id": "ret", "label": "成交返回", "sub": "selunlock 返 (chosen, recvOK)", "row": 0, "col": 2, "tone": "green", "icon": "crown"},
+    {"id": "p2", "label": "Pass 2 入队休眠", "sub": "全分支挂 sudog + selparkcommit", "row": 1, "col": 0, "tone": "amber", "icon": "zzz"},
+    {"id": "wake", "label": "CAS 唤醒裁决", "sub": "selectDone CAS(0->1) 唯一胜出", "row": 1, "col": 1, "tone": "purple", "icon": "clock"},
+    {"id": "p3", "label": "Pass 3 退队清理", "sub": "重锁后 dequeueSudoG + releaseSudog", "row": 1, "col": 2, "tone": "teal", "icon": "server"}
+  ],
+  "transitions": [
+    {"from": "p1", "to": "ret", "label": "命中就绪或 default(-1)", "tone": "green", "curve": -22},
+    {"from": "p1", "to": "p2", "label": "全未就绪且 block=true", "tone": "amber", "curve": 18},
+    {"from": "p2", "to": "wake", "label": "对端收发或 close 唤醒", "tone": "purple", "curve": 18},
+    {"from": "wake", "to": "p3", "label": "goready 切回 G 并 sellock", "tone": "teal", "curve": 18},
+    {"from": "p3", "to": "ret", "label": "清理未中标分支并解锁", "tone": "green", "curve": -18}
+  ],
+  "guards_title": "并发安全不变量（runtime/select.go & runtime/chan.go）",
+  "guards": [
+    "selparkcommit 先置 activeStackChans=true、清 parkingOnChan，再沿 gp.waiting 逐把解锁防栈收缩死锁",
+    "未中标分支逐一 dequeueSudoG 并归还，防止静默通道无限堆积僵尸 sudog"
+  ],
+  "note": "来源：runtime/select.go 与 runtime/chan.go@go1.26.1。"
+}

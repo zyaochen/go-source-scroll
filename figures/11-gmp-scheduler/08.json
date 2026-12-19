@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "Go 1.25 容器环境该不该手动设置 GOMAXPROCS",
+  "subtitle": "先看工具链版本与 cgroup CPU limit 配置，避免旧环境变量或第三方包关掉原生容器感知",
+  "badge": "调优决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "编译工具链与 go.mod 版本是否 >= Go 1.25？"},
+    {"id": "o_old", "kind": "recommend", "label": "Go <=1.24：引入 automaxprocs 或显式匹配 limit", "detail": "按容器 CPU limit 设整数 GOMAXPROCS；使用 VPA 时配整数步进，防下取整丢核", "tone": "amber"},
+    {"id": "q2", "kind": "question", "label": "容器是否配置了 cgroup CPU limit（非仅 request）？"},
+    {"id": "o_req", "kind": "recommend", "label": "仅设 CPU request：按宿主机核数跑，必要时按 SLA 限 P", "detail": "Go 1.25 刻意忽略 cpu.shares/weight 以利用空闲算力；超卖宿主机若抖动再手动封顶", "tone": "teal"},
+    {"id": "q3", "kind": "question", "label": "镜像里是否残留 GOMAXPROCS 环境变量或 automaxprocs？"},
+    {"id": "o_clean", "kind": "recommend", "label": "删掉旧覆盖项，直接用 Go 1.25 原生容器感知与每秒更新", "detail": "如需保留初始化覆盖后恢复，可调用 runtime.SetDefaultGOMAXPROCS()", "tone": "green"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：在 Go 1.25 中残留 GOMAXPROCS 或 automaxprocs", "detail": "手动设值会自动禁用 containermaxprocs 与 updatemaxprocs，使在线扩缩容失效", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_old", "label": "否（Go <=1.24）", "tone": "amber"},
+    {"from": "q1", "to": "q2", "label": "是（Go 1.25+）", "tone": "blue"},
+    {"from": "q2", "to": "o_req", "label": "否（仅 request）", "tone": "teal"},
+    {"from": "q2", "to": "q3", "label": "是（已设 limit）", "tone": "blue"},
+    {"from": "q3", "to": "o_clean", "label": "否（无手工覆盖）", "tone": "green"},
+    {"from": "q3", "to": "warn", "label": "是（存在残留）", "tone": "red"}
+  ],
+  "note": "来源：go.dev/doc/go1.25、go.dev/blog/container-aware-gomaxprocs 与 runtime/proc.go@go1.25"
+}

@@ -1,0 +1,85 @@
+{
+  "type": "matrix_diff",
+  "title": "pprof 六种核心 Profile：触发点、采样与停顿代价",
+  "subtitle": "除 100 Hz SIGPROF CPU 剖析与 Go 1.26 实验 goroutineleak 外，runtime/pprof 内建六类事件剖析",
+  "badge": "六类剖析",
+  "width": 1220,
+  "name_col_width": 168,
+  "name_col_title": "Profile",
+  "columns": ["运行时触发点", "默认开关与采样率", "STW 与性能代价", "排障定位目标"],
+  "rows": [
+    {
+      "name": "heap",
+      "subtitle": "默认 inuse_space",
+      "badge": "常开",
+      "tone": "blue",
+      "cells": [
+        "mallocgc 递减 nextSample 调 mProf_Malloc",
+        "默认开启，泊松均值 512 KiB",
+        "读数无 STW；?gc=1 触发完整 GC",
+        "常驻活堆与内存泄漏定位"
+      ]
+    },
+    {
+      "name": "allocs",
+      "subtitle": "默认 alloc_space",
+      "badge": "同源视图",
+      "tone": "teal",
+      "cells": [
+        "复用 heap 的 memRecord 数据源",
+        "与 heap 共享 512 KiB 采样率",
+        "零额外运行时开销，仅切默认列",
+        "高换手短命分配与 GC 压力源"
+      ]
+    },
+    {
+      "name": "goroutine",
+      "subtitle": "活跃协程栈",
+      "badge": "1.19 并发化",
+      "tone": "green",
+      "cells": [
+        "goroutineProfile 并发采栈",
+        "按需抓取，无常驻采样开销",
+        "1.19+ 极短 STW；debug=2 仍全停",
+        "协程泄漏、死锁与阻塞分布"
+      ]
+    },
+    {
+      "name": "block",
+      "subtitle": "等待者栈",
+      "badge": "默认关闭",
+      "tone": "amber",
+      "cells": [
+        "chansend/chanrecv/semacquire/Cond 唤醒处",
+        "默认 0；SetBlockProfileRate 按 ns 采样",
+        "rate=1 开销高；不含 Sleep/网络 I/O",
+        "channel 与同步原语等待耗时"
+      ]
+    },
+    {
+      "name": "mutex",
+      "subtitle": "持锁解锁栈",
+      "badge": "1.22 加权",
+      "tone": "purple",
+      "cells": [
+        "sema.go 解锁 mutexevent + 运行时锁",
+        "默认 0；SetMutexProfileFraction 1/N",
+        "frac=100 (1%) 线上低开销；1.22 按等者加权",
+        "谁持有锁导致临界区争抢"
+      ]
+    },
+    {
+      "name": "threadcreate",
+      "subtitle": "OS 线程创建",
+      "badge": "已知受限",
+      "tone": "slate",
+      "cells": [
+        "mcommoninit 遍历 allm 记录建线程栈",
+        "默认记录，按需遍历 allm 输出",
+        "无全局 STW，但多落在 sysmon/g0 栈",
+        "粗查线程数；定位阻塞需配 goroutine"
+      ]
+    }
+  ],
+  "note": "来源：runtime/mprof.go、runtime/sema.go、runtime/pprof/pprof.go@go1.26 与 Go Issue #6104 / #33250。"
+}

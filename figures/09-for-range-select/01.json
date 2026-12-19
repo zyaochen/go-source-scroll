@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "四次脱糖升级改写循环、迭代与分配成本",
+  "subtitle": "从 Go 1.0 共享循环变量到 Go 1.26 投机栈切片与 new(expr)",
+  "badge": "演进链",
+  "width": 1160,
+  "cols": 4,
+  "steps": [
+    {
+      "era": "Go 1.0–1.21",
+      "title": "单变量循环与固定脱糖",
+      "problem": "for-range 仅建 1 份迭代变量，变长 make 必落堆",
+      "breakthrough": "walk 统一将 range/select/make 降为标准控制流与运行时调用",
+      "new_pain": "闭包与 &v 误捕频发，约 1/400 测试包藏 t.Parallel 缺陷",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.22",
+      "title": "loopvar 独立与整数迭代",
+      "problem": "生产与并行测试长期受循环变量共享别名拖累",
+      "breakthrough": "ForCapture 按迭代独立分配变量，并支持 for i := range N",
+      "new_pain": "自定义容器仍缺原生 push 迭代协议",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.23",
+      "title": "rangefunc 与 iter 包",
+      "problem": "手写回调难用 break/return，通道迭代开销过高",
+      "breakthrough": "前端重写为 yield 闭包 + 5 态检查，iter.Pull 走 runtime.coro",
+      "new_pain": "Pull 协程切换 37,880 ns，仍比直遍慢 140.0×",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.25–1.26",
+      "title": "32 B 栈切片与 new(expr)",
+      "problem": "小变长 make 反复堆分配，可选指针字段缺行内构造",
+      "breakthrough": "32 B 阈值投机上栈，Go 1.26 新增 new(expr)",
+      "new_pain": "不安全指针越界留栈易露悬垂指针（go#73199）",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "兼容性护栏",
+      "detail": "loopvar 与 new(expr) 均按 go.mod 语言版本门控，旧模块升级零静默行为突变",
+      "tone": "teal"
+    },
+    {
+      "title": "定位工具链",
+      "detail": "配合 bisect -compile=loopvar 与 -compile=variablemake 二分回溯单处变更",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "设计取舍",
+      "text": "语法糖全部在前端或 walk 拆净：保留 Go 极简 SSA 与运行时接口，把语义演进留在编译器中端。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Go 1.22/1.23/1.25/1.26 Release Notes 与 calc/09.py（Go 1.26.1 源码核验）。"
+}

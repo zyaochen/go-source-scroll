@@ -1,0 +1,47 @@
+{
+  "type": "log_tape",
+  "title": "SetFinalizer 双周期复活 vs Weak 单周期回收",
+  "subtitle": "10 万条 128 B 过期条目对照：解除对象复活使单轮滞留从 12.21 MiB 降至 781.2 KiB（-93.8%）",
+  "badge": "回收周期剖面",
+  "panels": [
+    {
+      "label": "(a) runtime.SetFinalizer：周期 1 复活并排队单协程执行，至少 2 轮 GC 才释放 12.21 MiB",
+      "replicas": [
+        {
+          "label": "传统终结器",
+          "role": "单协程串行",
+          "icon": "server",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "GC#1 不可达", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "复活传 ptr", "state": "conflict"},
+            {"idx": 3, "term": 2, "cmd": "GC#2 才释放", "state": "conflict"},
+            {"idx": 4, "term": 2, "cmd": "环引用永漏", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "10 万条目滞留 12.21 MiB 到下一轮；含环引用时永不释放且终结器永不执行"
+    },
+    {
+      "label": "(b) Go 1.24 weak.Pointer + Go 1.25 并发 AddCleanup：周期 1 直接回收 128 B 主体，只留 8 B 句柄",
+      "replicas": [
+        {
+          "label": "Weak + Cleanup",
+          "role": "多协程并发",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "GC#1 置 0", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "128B 即回收", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "并发删键", "state": "committed"},
+            {"idx": 4, "term": 1, "cmd": "环引用可收", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "仅剩 781.2 KiB（0.76 MiB）8 B 弱句柄；4 并发清理把 10 万条耗时从 150.0 ms 降至 37.5 ms"
+    }
+  ],
+  "note": "来源：go.dev/blog/cleanups-and-weak、runtime/mheap.go、runtime/mcleanup.go 与 calc/18.py"
+}

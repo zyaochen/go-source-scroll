@@ -1,0 +1,31 @@
+{
+  "type": "state_machine",
+  "title": "rangefunc 五态状态机拦住非法 yield 调用",
+  "subtitle": "前端为每个函数迭代器注入 #stateK，防止迭代器忽略 false、跨退出重入或吞掉 panic",
+  "badge": "状态机涂鸦",
+  "width": 1160,
+  "row_height": 195,
+  "states": [
+    {"id": "ready", "label": "RF_READY (1)", "sub": "就绪：允许迭代器调用 yield", "row": 0, "col": 0, "tone": "blue", "icon": "server"},
+    {"id": "panic", "label": "RF_PANIC (2)", "sub": "循环体运行中或已发生 panic", "row": 0, "col": 1, "tone": "amber", "icon": "clock"},
+    {"id": "err", "label": "panicrangestate (4)", "sub": "非法重入或 RF_MISSING_PANIC", "row": 0, "col": 2, "tone": "red", "icon": "crash"},
+    {"id": "done", "label": "RF_DONE (0)", "sub": "break/return 退出，返 false", "row": 1, "col": 0, "tone": "green", "icon": "crown"},
+    {"id": "exhausted", "label": "RF_EXHAUSTED (3)", "sub": "迭代器 f 已返回，序列耗尽", "row": 1, "col": 2, "tone": "teal", "icon": "server"}
+  ],
+  "transitions": [
+    {"from": "ready", "to": "panic", "label": "进入 yield 回调", "tone": "blue", "curve": -28},
+    {"from": "panic", "to": "ready", "label": "正常 continue / 返 true", "tone": "green", "curve": -28},
+    {"from": "panic", "to": "done", "label": "break / return / goto", "tone": "green", "curve": -16},
+    {"from": "done", "to": "exhausted", "label": "f() 正常返回", "tone": "teal", "curve": 22},
+    {"from": "ready", "to": "exhausted", "label": "f() 耗尽返回", "tone": "teal", "curve": 22},
+    {"from": "panic", "to": "err", "label": "f 吞 panic 后返回(4)", "tone": "red", "curve": -20},
+    {"from": "done", "to": "err", "label": "返 false 后再调 yield", "tone": "red", "style": "dashed", "curve": 14},
+    {"from": "exhausted", "to": "err", "label": "退出后保存闭包再调", "tone": "red", "style": "dashed", "curve": 24}
+  ],
+  "guards_title": "rangefunc 运行时不变量（cmd/compile/internal/rangefunc/rewrite.go）",
+  "guards": [
+    "入口守卫：if #stateK != RF_READY { #stateK = RF_PANIC; runtime.panicrangestate(#stateK) }",
+    "吞异常守卫：f() 返回后若 #stateK 仍为 RF_PANIC，触发 RF_MISSING_PANIC (4)"
+  ],
+  "note": "来源：cmd/compile/internal/rangefunc/rewrite.go@go1.26.1。"
+}

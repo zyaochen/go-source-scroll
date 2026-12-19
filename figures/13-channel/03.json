@@ -1,0 +1,33 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "sendq 与 recvq 双向队列配每 P sudog 缓存",
+  "subtitle": "阻塞协程经 sudog 挂入等待链表，由单把 hchan.lock 守住互斥不变量，退出后归还每 P 池",
+  "badge": "等待拓扑",
+  "body_height": 470,
+  "nodes": [
+    {"id": "hc", "label": "hchan.lock", "tag": "112 B 中心锁", "angle": -90, "tone": "blue", "icon": "crown"},
+    {"id": "sq1", "label": "sendq 头", "tag": "sudog(G1)", "angle": -18, "tone": "amber", "icon": "server"},
+    {"id": "sq2", "label": "sendq 尾", "tag": "sudog(G2)", "angle": 54, "tone": "amber", "icon": "server"},
+    {"id": "pc", "label": "P.sudogcache", "tag": "本地复用池", "angle": 126, "tone": "green", "icon": "server"},
+    {"id": "rq1", "label": "recvq", "tag": "空/互斥对立", "angle": 198, "tone": "teal", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "sendq 双向等待链", "members": ["sq1", "sq2"], "tone": "amber"},
+    {"label": "每 P 池化 + 全局回流", "members": ["pc", "rq1"], "tone": "green"}
+  ],
+  "edges": [
+    {"from": "hc", "to": "sq1", "label": "FIFO 出队", "tone": "blue", "curve": 16},
+    {"from": "sq1", "to": "sq2", "label": "next/prev", "tone": "amber", "curve": 12},
+    {"from": "sq2", "to": "pc", "label": "releaseSudog", "tone": "green", "dashed": true, "curve": 18},
+    {"from": "pc", "to": "hc", "label": "acquireSudog", "tone": "teal", "dashed": true, "curve": -16}
+  ],
+  "side_notes": [
+    {
+      "title": "核心不变量",
+      "text": "常态下 sendq 与 recvq 至少一侧为空；唯一例外是单协程在 select 中同时监听同一无缓冲 channel 的收与发。",
+      "tone": "purple"
+    }
+  ],
+  "note": "来源：runtime/chan.go@go1.26.1 与 runtime/proc.go acquireSudog"
+}

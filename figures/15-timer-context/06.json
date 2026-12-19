@@ -1,0 +1,49 @@
+{
+  "type": "log_tape",
+  "title": "一万定时器：懒入堆免入堆，僵尸超 25% 才清理",
+  "subtitle": "Go 1.26.1 实测对比 asynctimerchan=1（旧路径）与 Go 1.23+ 默认懒入堆在 P 堆上的槽位帧",
+  "badge": "堆槽剖面",
+  "panels": [
+    {
+      "label": "(a) 旧路径（asynctimerchan=1 / AfterFunc）：10,000 个定时器全部压入 P 堆，Stop 后留满僵尸",
+      "replicas": [
+        {
+          "label": "P0.heap",
+          "role": "127.87 ns/个",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "T0 active", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "T1 zombie", "state": "conflict"},
+            {"idx": 2, "term": 1, "cmd": "T2 zombie", "state": "conflict"},
+            {"idx": 3, "term": 1, "cmd": "T3 active", "state": "pending"},
+            {"idx": 4, "term": 1, "cmd": "...625/P", "state": "pending"}
+          ]
+        }
+      ],
+      "callout": "16 P 均摊每 P 625 个定时器；zombies 达 157（> len/4）触发本地 P 强制 adjust 重建堆（O(n)）"
+    },
+    {
+      "label": "(b) Go 1.23+ 默认（asynctimerchan=0）：未阻塞 NewTimer 零入堆，仅 blocked>0 才进 P 堆",
+      "replicas": [
+        {
+          "label": "P0.heap",
+          "role": "96.10 ns/个",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "(仅含阻塞项)", "state": "committed"},
+            {"idx": 1, "term": 0, "cmd": "空槽", "state": "pending"},
+            {"idx": 2, "term": 0, "cmd": "空槽", "state": "pending"},
+            {"idx": 3, "term": 0, "cmd": "空槽", "state": "pending"},
+            {"idx": 4, "term": 0, "cmd": "空槽", "state": "pending"}
+          ]
+        }
+      ],
+      "callout": "10,000 次 NewTimer+Stop 快 1.33x（961.0 us vs 1,278.7 us）；14 P 并发 Stop 快 2.12x（37.39 vs 79.27 ns）"
+    }
+  ],
+  "note": "来源：Go 1.26.1 Apple M4 Pro (14 P) 实测与 calc/15.py（AfterFunc 10k 仍入堆，720.8 us / 72.08 ns/个）"
+}

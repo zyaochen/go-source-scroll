@@ -1,0 +1,76 @@
+{
+  "type": "log_tape",
+  "title": "cgo 边界用 32 B 双接口帧与 16 B 槽位保活",
+  "subtitle": "对比传结构体地址 (&box) 与传 unsafe.Pointer 时 cgoCheckPointer 的类型帧和 g0 栈保存区",
+  "badge": "内存剖面",
+  "width": 1240,
+  "panels": [
+    {
+      "label": "(a) Go 调用前：_cgoCheckPointer(ptr any, arg any) 装包 32 B 双 eface 帧并校验 _type",
+      "replicas": [
+        {
+          "label": "传 &box",
+          "role": "arg=true (35.44 ns)",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "0..8B ptr._type", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "8..16B &box", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "16..24B bool型", "state": "committed"},
+            {"idx": 4, "term": 1, "cmd": "24..32B true", "state": "committed"},
+            {"idx": 5, "term": 2, "cmd": "查ptr +6.06ns", "state": "pending"}
+          ]
+        },
+        {
+          "label": "传 unsafe.Ptr",
+          "role": "arg=nil (27.96 ns)",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "0..8B ptr._type", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "8..16B p", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "16..24B nil型", "state": "conflict"},
+            {"idx": 4, "term": 1, "cmd": "24..32B nil", "state": "conflict"},
+            {"idx": 5, "term": 2, "cmd": "位图扫 +9.34ns", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "遇 abi.Interface 若 inheap(it) 为真（动态 reflect.Type 落堆）直接 panic；传 unsafe.Pointer 退化为全堆对象位图扫描"
+    },
+    {
+      "label": "(b) 切入 g0 栈后：_cgo_gotypes.go 参数帧 (16 B) 与 asmcgocall 16 B 相对栈深槽位",
+      "replicas": [
+        {
+          "label": "c_sum_ptr 帧",
+          "role": "__packed__ 16 B",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "0..8B p0指针", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "8..16B r返回槽", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "_Cgo_use 逃8B", "state": "conflict"},
+            {"idx": 4, "term": 3, "cmd": "keepalive 0B", "state": "committed"}
+          ]
+        },
+        {
+          "label": "g0 栈槽位",
+          "role": "16 B 对齐 (ANDQ ~15)",
+          "icon": "server",
+          "tone": "teal",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "0(SP) hi-SP", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "8(SP) saved g", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "C端重算top差", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": "返回复原SP", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "noescape + nocallback 把 C.c_sum_ptr(&x) 从 21.82 ns / 8 B 压到 16.66 ns / 0 B（降 23.6%）"
+    }
+  ],
+  "note": "来源：Go 1.26.1 src/runtime/cgocall.go、src/runtime/asm_amd64.s、go tool cgo 输出与 calc/04.py。"
+}

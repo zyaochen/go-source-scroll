@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "嵌套 panic 与 Goexit：退出不再被吞",
+  "subtitle": "Go 1.14 起 Goexit 压入 goexit=true 哨兵，recovery 退栈遇哨兵必折返 Goexit 循环继续销毁协程",
+  "badge": "嵌套时序",
+  "width": 1120,
+  "lane_height": 94,
+  "nodes": [
+    {"id": "caller", "label": "业务帧 F", "role": "已注册 defer D1/D2", "tone": "blue", "icon": "server"},
+    {"id": "goexit", "label": "runtime.Goexit", "role": "p0.goexit = true", "tone": "teal", "icon": "clock"},
+    {"id": "d2", "label": "Defer D2", "role": "触发嵌套 panic P1", "tone": "amber", "icon": "bolt"},
+    {"id": "d2rec", "label": "D2 内层 recover", "role": "捕获 P1 调 recovery", "tone": "purple", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "goexit", "t": 1.8, "kind": "dot", "label": "压入 goexit 哨兵", "tone": "teal"},
+    {"node": "d2", "t": 4.2, "kind": "crash", "label": "panic(\"inner\")", "tone": "red"},
+    {"node": "d2rec", "t": 6.4, "kind": "dot", "label": "p1.recovered=true", "tone": "green"},
+    {"node": "goexit", "t": 8.6, "kind": "dot", "label": "折返跑 D1 后 goexit1", "tone": "teal"}
+  ],
+  "messages": [
+    {"from": "caller", "to": "goexit", "t1": 0.6, "t2": 1.6, "label": "runtime.Goexit()", "mono": true, "tone": "blue"},
+    {"from": "goexit", "to": "d2", "t1": 2.4, "t2": 3.6, "label": "nextDefer() -> D2()", "mono": true, "tone": "teal"},
+    {"from": "d2", "to": "d2rec", "t1": 4.5, "t2": 5.9, "label": "gopanic(P1) -> recover()", "mono": true, "tone": "amber"},
+    {"from": "d2rec", "to": "goexit", "t1": 6.8, "t2": 8.2, "label": "遇 p0.goexit 停退栈，跳 p0.startPC", "tone": "green", "dashed": true}
+  ],
+  "callouts": [
+    {"node": "goexit", "t": 5.2, "text": "Go 1.13 漏洞(#29226)：缺少 goexit 哨兵导致内层 recover 跳过 Goexit 让协程意外继续运行；Go 1.14 彻底堵住。", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：golang/go#29226、Go 1.14 Release Notes、runtime/panic.go@go1.26（Goexit / recovery）"
+}

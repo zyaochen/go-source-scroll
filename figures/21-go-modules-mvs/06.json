@@ -1,0 +1,38 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "GOPROXY 与校验拓扑：代理加速，校验库防投毒",
+  "subtitle": "公网模块经代理下载并由 sumdb 见证；GOPRIVATE 命中则同步绕过代理与校验库直连私有 VCS",
+  "badge": "路由拓扑",
+  "body_height": 470,
+  "nodes": [
+    {"id": "go", "label": "cmd/go", "tag": "本地校验执行者", "angle": -90, "tone": "blue", "icon": "crown"},
+    {"id": "proxy", "label": "GOPROXY", "tag": "proxy.golang.org", "angle": -18, "tone": "teal", "icon": "server"},
+    {"id": "sumdb", "label": "GOSUMDB", "tag": "sum.golang.org", "angle": 54, "tone": "green", "icon": "server"},
+    {"id": "vcs", "label": "公网 VCS", "tag": "direct 回退", "angle": 126, "tone": "amber", "icon": "server"},
+    {"id": "priv", "label": "私有 Git", "tag": "GOPRIVATE 直连", "angle": 198, "tone": "purple", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "公网透明校验环", "members": ["go", "proxy", "sumdb"], "tone": "green"},
+    {"label": "直连与私有通道", "members": ["go", "vcs", "priv"], "tone": "purple"}
+  ],
+  "edges": [
+    {"from": "go", "to": "proxy", "label": "@v/*.mod/*.zip", "tone": "blue", "curve": 14},
+    {"from": "proxy", "to": "sumdb", "label": "/sumdb/supported", "tone": "green", "curve": 14},
+    {"from": "go", "to": "vcs", "label": "404/410 降级", "tone": "amber", "dashed": true, "curve": 16},
+    {"from": "go", "to": "priv", "label": "GONOPROXY+NOSUMDB", "tone": "purple", "curve": -16}
+  ],
+  "side_notes": [
+    {
+      "title": "不信任代理原则",
+      "text": "代理只负责缓存与提速，sumdb 用签名 Merkle 树确保全网对同一版本看到同一份源码。",
+      "tone": "green"
+    },
+    {
+      "title": "工具链强制校验",
+      "text": "golang.org/toolchain 下载时无视 GOSUMDB=off，强制核验 sumdb 防止恶意编译器注入。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：cmd/go/internal/modfetch/proxy.go、sumdb.go@go1.26.1。"
+}

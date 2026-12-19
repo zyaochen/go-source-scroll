@@ -1,0 +1,70 @@
+{
+  "type": "log_tape",
+  "title": "sync.Pool 传值逃 24 B，传指针零分配",
+  "subtitle": "500,000 req/s 下复用 1 KiB 缓冲区（99.0% 命中）：传 []byte 值与传 *[]byte 指针的槽位与逃逸差异",
+  "badge": "池化与逃逸",
+  "width": 1140,
+  "panels": [
+    {
+      "label": "(a) 反模式 pool.Put(b)：[]byte 非直存指针，装入 any 每次在堆新分 24 B 切片头",
+      "replicas": [
+        {
+          "label": "请求栈帧",
+          "role": "b []byte (24 B)",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "cmd": "hdr -> any", "state": "conflict"},
+            {"idx": 2, "cmd": "class 3 (24 B)", "state": "conflict"},
+            {"idx": 3, "cmd": "34.24 B/op", "state": "normal"}
+          ]
+        },
+        {
+          "label": "P-local 槽位",
+          "role": "1.01 allocs/op",
+          "icon": "clock",
+          "tone": "red",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "cmd": "private 存壳", "state": "committed"},
+            {"idx": 2, "cmd": "16.33 MiB/s", "state": "conflict"},
+            {"idx": 3, "cmd": "8.9 次 GC/分", "state": "normal"}
+          ]
+        }
+      ],
+      "callout": "虽避开了 1024 B 底层数组，但 Put(b) 触发 convTslice 仍留 1.01 allocs/op 与 16.33 MiB/s 堆压力"
+    },
+    {
+      "label": "(b) 正确姿势 pool.Put(bp)：*[]byte 是单字直存指针，99.0% 命中时 0 B/op",
+      "replicas": [
+        {
+          "label": "请求栈帧",
+          "role": "bp *[]byte (8 B)",
+          "icon": "bolt",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "cmd": "directIface", "state": "committed"},
+            {"idx": 2, "cmd": "命中 0 B", "state": "committed"},
+            {"idx": 3, "cmd": "10.48 B/op", "state": "normal"}
+          ]
+        },
+        {
+          "label": "P-local 槽位",
+          "role": "0.02 allocs/op",
+          "icon": "crown",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "cmd": "private 直取", "state": "committed"},
+            {"idx": 2, "cmd": "5.00 MiB/s", "state": "committed"},
+            {"idx": 3, "cmd": "2.7 次 GC/分", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "相对每次堆分配（488.28 MiB/s，266.3 次 GC/分，30.6% 核）压降 99.0% 字节，8 核 GC 占用降至 0.3%"
+    }
+  ],
+  "note": "来源：src/sync/pool.go@go1.26.1、victoriametrics.com/blog/go-sync-pool/ 与 calc/03.py 复算。"
+}

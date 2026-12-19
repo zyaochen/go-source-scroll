@@ -1,0 +1,29 @@
+{
+  "type": "decision_tree",
+  "title": "对象尺寸与指针属性决定落入哪条分配与锁路径",
+  "subtitle": "按 Go 1.26 mallocgc 源码分支拆解：何时零分配、何时走 tiny/small、何时直落 mheap",
+  "badge": "分配路由决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q0", "kind": "question", "label": "请求大小 size == 0 或 > 32,760 B？"},
+    {"id": "o_zero", "kind": "recommend", "label": "返回 &zerobase（零分配）", "detail": "struct{}、[0]int 等零长对象共享全局地址，不占堆槽", "tone": "slate"},
+    {"id": "o_large", "kind": "recommend", "label": "mallocgcLarge 直调 mheap.alloc", "detail": "按 8 KiB 页取整（class 0）；<16 页试 pageCache，>=16 页锁 mheap", "tone": "amber"},
+    {"id": "q1", "kind": "question", "label": "小对象（<=32,760 B）是否包含指针？"},
+    {"id": "q2", "kind": "question", "label": "无指针对象 size < 16 B（非 race/secret）？"},
+    {"id": "o_tiny", "kind": "recommend", "label": "mallocgcTiny（16 B 块内合并）", "detail": "按 8/4/2/1 B 对齐塞入当前 P mcache.tiny，零位图查询", "tone": "green"},
+    {"id": "o_noscan", "kind": "recommend", "label": "mallocgcSmallNoscan（noscan span）", "detail": "查 SizeToSizeClass8/128，走 per-P mcache，GC 标记跳过内部扫描", "tone": "blue"},
+    {"id": "o_scan", "kind": "recommend", "label": "SmallScan（<=512 B 内嵌位图 / >512 B 加 8 B header）", "detail": "Go 1.22+ 对 >512 B 含指针对象先加 8 B *_type header 再向上查档", "tone": "teal"},
+    {"id": "warn", "kind": "antipattern", "label": "常见踩坑：结构体恰比档位多 1 B 或随机淘汰钉死 span", "detail": "如 33 B 进 48 B 档浪费 31.5%，32,769 B 占 5 页浪费 20.0%，569 B 含指针跨入 640 B 档", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q0", "to": "o_zero", "label": "size == 0", "tone": "slate"},
+    {"from": "q0", "to": "o_large", "label": "size > 32,760 B", "tone": "amber"},
+    {"from": "q0", "to": "q1", "label": "1..32,760 B", "tone": "blue"},
+    {"from": "q1", "to": "q2", "label": "无指针 (noscan)", "tone": "green"},
+    {"from": "q1", "to": "o_scan", "label": "含指针 (scan)", "tone": "teal"},
+    {"from": "q2", "to": "o_tiny", "label": "size < 16 B", "tone": "green"},
+    {"from": "q2", "to": "o_noscan", "label": "16..32,760 B", "tone": "blue"},
+    {"from": "o_scan", "to": "warn", "label": "容量敏感警示", "tone": "red"}
+  ],
+  "note": "来源：runtime/malloc.go、internal/runtime/gc/malloc.go@go1.26 与 calc/16.py"
+}

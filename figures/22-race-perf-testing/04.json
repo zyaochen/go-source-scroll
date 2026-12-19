@@ -1,0 +1,73 @@
+{
+  "type": "matrix_diff",
+  "title": "-race、-cover 与 fuzz 的插桩成本与适用面对比",
+  "subtitle": "以 45.0 s / 256.0 MiB 常规测试集为基线，比较插桩层级、运行时开销与并发安全性",
+  "badge": "成本对照",
+  "width": 1140,
+  "name_col_width": 190,
+  "name_col_title": "模式 / 工具",
+  "columns": ["插桩层级", "耗时倍率（基线 45.0 s）", "内存倍率（基线 256.0 MiB）", "核心代价与适用场景"],
+  "rows": [
+    {
+      "name": "-cover (mode=set)",
+      "subtitle": "cmd/cover AST",
+      "badge": "默认最低",
+      "tone": "green",
+      "cells": [
+        "源码 AST 基本块插值 = 1",
+        "1.03×（约 46.4 s）",
+        "1.05×（约 268.8 MiB）",
+        "无原子锁，仅判断覆盖与否；默认日常 CI"
+      ]
+    },
+    {
+      "name": "-covermode=count",
+      "subtitle": "cmd/cover AST",
+      "badge": "非并发安全",
+      "tone": "amber",
+      "cells": [
+        "源码 AST 基本块插 += 1",
+        "1.08×（约 48.6 s）",
+        "1.08×（约 276.5 MiB）",
+        "统计命中热度，但并发自增会触发 -race 告警"
+      ]
+    },
+    {
+      "name": "-covermode=atomic",
+      "subtitle": "sync/atomic",
+      "badge": "配合 -race",
+      "tone": "blue",
+      "cells": [
+        "atomic.AddUint32 原子自增",
+        "1.25×（约 56.2 s）",
+        "1.08×（约 276.5 MiB）",
+        "并发精确计数；-race -cover 时工具链自动切换"
+      ]
+    },
+    {
+      "name": "-race (TSan v3)",
+      "subtitle": "SSA + .syso",
+      "badge": "4–8× 主流",
+      "tone": "red",
+      "cells": [
+        "SSA 读写插 raceread/write",
+        "4.0–8.0×（180.0–360.0 s）",
+        "4.5–6.0×（1152.0–1536.0 MiB）",
+        "官方区间 2–20× CPU / 5–10× 内存；不建议全量生产开启"
+      ]
+    },
+    {
+      "name": "-fuzz (libfuzzer)",
+      "subtitle": "8 位边计数",
+      "badge": "多进程变异",
+      "tone": "purple",
+      "cells": [
+        "编译期 -d=libfuzzer 边计数",
+        "按时间预算（如 60 s）持续运行",
+        "每 Worker 100 MiB 共享内存",
+        "GOMAXPROCS 子进程隔离崩溃；适合解析器与协议层"
+      ]
+    }
+  ],
+  "note": "来源：Go Blog The Cover Story、Data Race Detector doc、Go 1.19 release note、calc/22.py 输出"
+}

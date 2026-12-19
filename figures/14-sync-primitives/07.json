@@ -1,0 +1,33 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "Pool 每 P 私有槽与无锁链把复用留在本地核",
+  "subtitle": "Get 按 private -> 本地 poolChain 头部 -> 窃取他 P 尾部 -> victim -> New 五级逐层降级",
+  "badge": "拓扑圈选",
+  "body_height": 470,
+  "nodes": [
+    {"id": "p0", "label": "P0 local", "tag": "private + head", "angle": -90, "tone": "blue", "icon": "crown"},
+    {"id": "p1", "label": "P1 local", "tag": "128 B 对齐", "angle": -18, "tone": "teal", "icon": "server"},
+    {"id": "p2", "label": "P2 local", "tag": "128 B 对齐", "angle": 54, "tone": "teal", "icon": "server"},
+    {"id": "vic", "label": "victim 池", "tag": "上轮 GC 降级", "angle": 126, "tone": "amber", "icon": "clock"},
+    {"id": "new", "label": "Pool.New()", "tag": "兜底堆分配", "angle": 198, "tone": "red", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "主池 local（[P]poolLocal 无锁区）", "members": ["p0", "p1", "p2"], "tone": "blue"},
+    {"label": "慢路径兜底（跨 GC / 新分配）", "members": ["vic", "new"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "p0", "to": "p1", "label": "3. popTail 窃取", "tone": "teal", "curve": 16},
+    {"from": "p1", "to": "p2", "label": "轮询其余 P", "tone": "teal", "dashed": true, "curve": 14},
+    {"from": "p2", "to": "vic", "label": "4. 查 victim", "tone": "amber", "curve": 16},
+    {"from": "vic", "to": "new", "label": "5. 置 victimSize=0", "tone": "red", "dashed": true, "curve": 14}
+  ],
+  "side_notes": [
+    {
+      "title": "无锁分层设计",
+      "text": "每个 poolLocal 填充至 128 B 防伪共享；本 P 经 runtime_procPin() 独占 private 与 poolChain 头部（初始 8 槽倍增），仅跨 P 窃取走尾部 CAS。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：sync/pool.go 与 sync/poolqueue.go@go1.26（8P 主数组 1,024 B，64P 仅 8,192 B）"
+}

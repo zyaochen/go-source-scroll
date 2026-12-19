@@ -1,0 +1,63 @@
+{
+  "type": "log_tape",
+  "title": "Swiss Table 控制字：8 字节元数据一步过滤整组 8 个槽位",
+  "subtitle": "64 位哈希切出 57 位 H1 定位组与 7 位 H2 填控制字，最高位区分满槽、空槽与墓碑",
+  "badge": "控制字剖面",
+  "panels": [
+    {
+      "label": "(a) group 内存结构：8 B ctrlGroup 紧贴 8 对交错槽位，单次缓存行读入即涵盖元数据",
+      "replicas": [
+        {
+          "label": "ctrlGroup",
+          "role": "uint64 / 8 字节",
+          "icon": "bolt",
+          "tone": "blue",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "0x17(H2)", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "0x59(H2)", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "0xFE 墓碑", "state": "conflict"},
+            {"idx": 3, "term": 1, "cmd": "0x32(H2)", "state": "committed"},
+            {"idx": 4, "term": 0, "cmd": "0x80 空槽", "state": "empty"}
+          ]
+        }
+      ],
+      "callout": "0x80(10000000) 终止探测；0xFE(11111110) 跳过不终止；0hhh_hhhh(最高位 0) 存放 7 位 H2 指纹"
+    },
+    {
+      "label": "(b) 并行匹配：查询 H2=0x59，AMD64 用 PSHUFB+PCMPEQB+PMOVMSKB（5 指令），他端用 6 步 SWAR",
+      "replicas": [
+        {
+          "label": "广播 H2",
+          "role": "8×0x59",
+          "icon": "bolt",
+          "tone": "teal",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 0, "term": 1, "cmd": "0x59", "state": "uncommitted"},
+            {"idx": 1, "term": 1, "cmd": "0x59", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "0x59", "state": "uncommitted"},
+            {"idx": 3, "term": 1, "cmd": "0x59", "state": "uncommitted"},
+            {"idx": 4, "term": 1, "cmd": "0x59", "state": "uncommitted"}
+          ]
+        },
+        {
+          "label": "match 掩码",
+          "role": "bitset",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "0 跳过", "state": "empty"},
+            {"idx": 1, "term": 1, "cmd": "1 命中", "state": "committed"},
+            {"idx": 2, "term": 0, "cmd": "0 跳过", "state": "empty"},
+            {"idx": 3, "term": 0, "cmd": "0 跳过", "state": "empty"},
+            {"idx": 4, "term": 0, "cmd": "0 终止", "state": "empty"}
+          ]
+        }
+      ],
+      "callout": "7 位 H2 假阳性仅 1/128（0.78%），87.5% 满载下平均仅需 1.217 次组探测、0.041 次误比对"
+    }
+  ],
+  "note": "来源：internal/runtime/maps/group.go 与 ssagen/intrinsics.go@go1.26、calc/06.py"
+}

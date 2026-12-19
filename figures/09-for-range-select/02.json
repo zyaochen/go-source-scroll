@@ -1,0 +1,69 @@
+{
+  "type": "log_tape",
+  "title": "for-range 脱糖：切片别名覆写与通道清零",
+  "subtitle": "切片范围先拍 len 快照但不隔离底层数组；通道迭代每轮主动清零 hv1 防 GC 滞留",
+  "badge": "脱糖剖面",
+  "panels": [
+    {
+      "label": "(a) 共享底层数组：view := base[:2] 追加 999 覆写 tail := base[1:3] 的第 2 槽",
+      "replicas": [
+        {
+          "label": "base [0..2]",
+          "role": "len=3 cap=6",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "10", "state": "committed"},
+            {"idx": 1, "term": 0, "cmd": "20", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "30->999", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "tail 迭代",
+          "role": "hn=2 固定",
+          "icon": "clock",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 0, "term": 0, "cmd": "seen=20", "state": "committed"},
+            {"idx": 1, "term": 1, "cmd": "seen=999", "state": "conflict"},
+            {"idx": 2, "term": 0, "cmd": "越 hn 停", "state": "empty"}
+          ]
+        }
+      ],
+      "callout": "view := base[:2:2] 锁死容量 2 后，append 触发新数组分配，tail 读回 [20, 30]"
+    },
+    {
+      "label": "(b) for v := range ch：循环体末尾插入 hv1 = nil（go#15281）防下轮阻塞钉住大对象",
+      "replicas": [
+        {
+          "label": "旧版未清 hv1",
+          "role": "阻塞下一轮",
+          "icon": "crash",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "recv->hv1", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "v = hv1", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "hv1 滞留堆", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "walkRange 现状",
+          "role": "体尾清零",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "recv->hv1", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "v = hv1", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "hv1 = nil", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "来源：cmd/compile/internal/walk/range.go@go1.26.1（go#15281）"
+    }
+  ],
+  "note": "来源：cmd/compile/internal/walk/range.go@go1.26.1 与 Go 1.26.1 实测输出。"
+}

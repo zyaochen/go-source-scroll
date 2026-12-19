@@ -1,0 +1,33 @@
+{
+  "type": "quorum_ring",
+  "title": "itab 全局缓存拓扑：无锁快查与持久区慢建双轨运行",
+  "subtitle": "编译期静态 itab 与调用点内联缓存挡住绝大多数请求，冷缺页才加 itabLock 走双指针归并并写回全局表",
+  "badge": "缓存拓扑",
+  "mode": "quorum",
+  "width": 1060,
+  "body_height": 500,
+  "nodes": [
+    {"id": "callsite", "label": "调用点快路径", "tag": "TypeAssertCache", "x": 0.14, "y": 0.25, "tone": "blue", "icon": "bolt"},
+    {"id": "rodata", "label": "RODATA 静态表", "tag": "md.itablinks", "x": 0.14, "y": 0.75, "tone": "teal", "icon": "server"},
+    {"id": "table", "label": "全局 itabTable", "tag": "512 槽起 · 无锁读", "x": 0.48, "y": 0.50, "tone": "green", "icon": "crown"},
+    {"id": "lock", "label": "全局 itabLock", "tag": "二次校验 + 扩容", "x": 0.80, "y": 0.26, "tone": "amber", "icon": "clock"},
+    {"id": "persist", "label": "持久区 itabInit", "tag": "O(ni+nt) 归并", "x": 0.82, "y": 0.76, "tone": "red", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "无锁热路径（0 锁竞争）", "members": ["callsite", "table"], "tone": "green"},
+    {"label": "冷路径建表（持久区不回收）", "members": ["lock", "persist"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "rodata", "to": "table", "label": "启动 itabsinit() 预载", "tone": "teal"},
+    {"from": "callsite", "to": "table", "label": "未命中走 atomic.Loadp 查表", "tone": "blue"},
+    {"from": "table", "to": "callsite", "label": "1/1024 概率 CAS 更新内联缓存", "tone": "green", "dashed": true, "curve": 0.25},
+    {"from": "table", "to": "lock", "label": "表空缺 -> 加锁重查", "tone": "amber"},
+    {"from": "lock", "to": "persist", "label": "persistentalloc 建表", "tone": "red"},
+    {"from": "persist", "to": "table", "label": "atomic.StorepNoWB 发布", "tone": "purple", "curve": -0.22}
+  ],
+  "side_notes": [
+    {"title": "不进 GC 扫描", "text": "动态 itab 分配在 persistentalloc，不参与 GC，因此 itabTable 扩容也谎称无指针分配。", "tone": "purple"},
+    {"title": "扩容切换", "text": "满 75%（384/512）时新建 2 倍表拷贝后 atomicstorep 整体替换，旧表静默等 GC。", "tone": "blue"}
+  ],
+  "note": "来源：runtime/iface.go@go1.26.1（itabsinit / getitab / itabAdd / typeAssert）"
+}

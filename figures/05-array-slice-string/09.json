@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "字节切片与字符串选型决策：先看可变性，再防底板钉死",
+  "subtitle": "区分可变缓冲、长期缓存键与热路径转换，避开隐式拷贝和 16,384 倍内存钉死",
+  "badge": "选型决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "字节内容在生命周期内是否需要原地修改或复用缓冲？"},
+    {"id": "o_byte", "kind": "recommend", "label": "使用 []byte（配合 sync.Pool 复用）", "detail": "零拷贝原地读写，纯 noscan 跳过 GC 扫描；暴露子切片前用 slices.Clip 或 bytes.Clone 隔离", "tone": "green"},
+    {"id": "q2", "kind": "question", "label": "只读字符串是否切自大响应缓冲且会长期缓存在内存？"},
+    {"id": "o_clone", "kind": "recommend", "label": "入缓存前调用 strings.Clone", "detail": "切断对数百 KiB 请求/响应底板的引用，避免 16 B 子串钉死 256 KiB 整块堆内存", "tone": "blue"},
+    {"id": "q3", "kind": "question", "label": "是否存在百万次/秒 []byte 转 string 逃逸且已命中 pprof 热点？"},
+    {"id": "o_std", "kind": "recommend", "label": "默认 string(b) 或 strings.Builder", "detail": "<=32 B 未逃逸走栈 tmpBuf，map 查键与比较已由编译器自动零拷贝优化", "tone": "teal"},
+    {"id": "o_unsafe", "kind": "recommend", "label": "受控封装 unsafe.String（Go 1.20+）", "detail": "仅在底层 []byte 绝对只读且寿命覆盖 string 时使用，辅以 -race 与 -d=checkptr 回归", "tone": "amber"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：用 unsafe.String 后继续复用/改写原 []byte", "detail": "会静默污染已存入 map 的键或并发读视图，破坏字符串不可变假设且难以复现", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_byte", "label": "是（可变/缓冲）", "tone": "green"},
+    {"from": "q1", "to": "q2", "label": "否（只读文本）", "tone": "blue"},
+    {"from": "q2", "to": "o_clone", "label": "是（长持子串）", "tone": "blue"},
+    {"from": "q2", "to": "q3", "label": "否（独立短串）", "tone": "teal"},
+    {"from": "q3", "to": "o_std", "label": "否（常规路径）", "tone": "teal"},
+    {"from": "q3", "to": "o_unsafe", "label": "是（实测热点）", "tone": "amber"},
+    {"from": "o_unsafe", "to": "warn", "label": "越界误用", "tone": "red"}
+  ],
+  "note": "来源：runtime/string.go、unsafe/unsafe.go@go1.26 与 calc/05.py 算例。"
+}

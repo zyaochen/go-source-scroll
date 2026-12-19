@@ -1,0 +1,48 @@
+{
+  "type": "log_tape",
+  "title": "UncommonType 方法集表：T 与 *T 元数据及 Ifn/Tfn 双入口",
+  "subtitle": "64 位下 UncommonType 占 16 B，每条 abi.Method 占 16 B；*T 方法集包含 T 的自动生成包装器",
+  "badge": "方法集表",
+  "panels": [
+    {
+      "label": "(a) 值类型 T 的方法集：仅收录 4 个值接收者方法（16 + 4×16 = 80 B）",
+      "replicas": [
+        {
+          "label": "T.Uncommon",
+          "role": "Mcount=4 · 80 B",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 5,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "Hdr: Mcount=4", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "M0: Ifn/Tfn", "state": "committed"},
+            {"idx": 3, "term": 32, "cmd": "M1: Ifn/Tfn", "state": "committed"},
+            {"idx": 4, "term": 48, "cmd": "M2: Ifn/Tfn", "state": "committed"},
+            {"idx": 5, "term": 64, "cmd": "M3: Ifn/Tfn", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "值类型 T 不包含任何指针接收者方法，因此把 T 赋给含指针方法的接口会在编译期报错或类型断言失败"
+    },
+    {
+      "label": "(b) 指针类型 *T 的方法集：4 个 (*T) 包装器 + 2 个指针方法（16 + 6×16 = 112 B）",
+      "replicas": [
+        {
+          "label": "*T.Uncommon",
+          "role": "Mcount=6 · 112 B",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 6,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "Hdr: Mcount=6", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "M0..M3: (*T)wrap", "state": "uncommitted"},
+            {"idx": 3, "term": 80, "cmd": "M4: Ptr(Ifn=Tfn)", "state": "committed"},
+            {"idx": 4, "term": 96, "cmd": "M5: Ptr(Ifn=Tfn)", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "Ifn 供 itab 接口单字接收者调用（值方法需包装器解引用），Tfn 供常规反射/直接调用；指针方法 Ifn 与 Tfn 共用入口"
+    }
+  ],
+  "note": "来源：src/internal/abi/type.go:218-235@go1.26.1 与 calc/10.py 复算输出"
+}

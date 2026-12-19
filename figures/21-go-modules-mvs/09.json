@@ -1,0 +1,31 @@
+{
+  "type": "spacetime",
+  "title": "代理缓存与标签覆写攻防：boltdb-go 潜伏 39 个月",
+  "subtitle": "不可变代理缓存与可变 Git 标签脱同步，令人工源码审计与 go get 拉取看到两套代码",
+  "badge": "攻防时序",
+  "width": 1140,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "atk", "label": "攻击者", "role": "boltdb-go 账号", "tone": "red", "icon": "crash"},
+    {"id": "gh", "label": "GitHub 仓库", "role": "可变 Git Tag", "tone": "amber", "icon": "server"},
+    {"id": "proxy", "label": "proxy.golang.org", "role": "不可变模块镜像", "tone": "blue", "icon": "server"},
+    {"id": "dev", "label": "开发者 / 审计者", "role": "go get & 人工读码", "tone": "green", "icon": "crown"}
+  ],
+  "events": [
+    {"node": "proxy", "t": 3.0, "kind": "dot", "label": "永久缓存恶意 v1.3.1 + 记入 sumdb", "tone": "red"},
+    {"node": "gh", "t": 4.8, "kind": "dot", "label": "强推覆写 v1.3.1 为干净代码", "tone": "amber"},
+    {"node": "proxy", "t": 7.6, "t2": 9.0, "kind": "gc_pause", "label": "脱同步潜伏 39 个月", "pos": "above", "tone": "purple"},
+    {"node": "proxy", "t": 9.6, "kind": "crash", "label": "2025-02 下架 GO-2025-3451", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "atk", "to": "gh", "t1": 0.6, "t2": 1.6, "label": "2021-11 推送含 C2 后门 v1.3.1", "tone": "red"},
+    {"from": "atk", "to": "proxy", "t1": 1.9, "t2": 2.9, "label": "触发拉取锁定镜像缓存", "tone": "red"},
+    {"from": "atk", "to": "gh", "t1": 3.5, "t2": 4.6, "label": "git tag -f v1.3.1 改指良性提交", "mono": true, "tone": "amber"},
+    {"from": "dev", "to": "gh", "t1": 5.3, "t2": 6.2, "label": "人工审查 GitHub -> 全程无恶意代码", "tone": "green", "dashed": true},
+    {"from": "dev", "to": "proxy", "t1": 6.4, "t2": 7.4, "label": "go get 默认走镜像 -> 命中恶意缓存", "tone": "red"}
+  ],
+  "callouts": [
+    {"node": "dev", "t": 8.0, "text": "教训：sumdb 只证明全网拿到同一份字节，不证明该字节无毒；审计须查代理真实 zip 制品。", "side": "bottom", "tone": "amber"}
+  ],
+  "note": "来源：Socket 披露报告（2025-02-04）与 Go 漏洞库 GO-2025-3451。"
+}

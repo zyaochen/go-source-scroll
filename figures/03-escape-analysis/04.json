@@ -1,0 +1,25 @@
+{
+  "type": "decision_tree",
+  "title": "变量上栈还是上堆：按寿命、尺寸与派发四问判",
+  "subtitle": "结合 Go 1.26.1 逃逸分析器与 HeapAllocReason 的四层判定顺序，快速定位 -gcflags='-m' 根因",
+  "badge": "逃逸判定树",
+  "width": 1180,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "地址是否流向函数外、全局、channel 或外层循环？"},
+    {"id": "r_life", "kind": "antipattern", "label": "必逃逸到堆（outlives 为真）", "detail": "返回 &x、写入包变量/chan、被外层引用或写进堆对象", "tone": "red"},
+    {"id": "q2", "kind": "question", "label": "显式变量 > 128 KiB 或隐式 new/make > 64 KiB？"},
+    {"id": "r_size", "kind": "recommend", "label": "因尺寸超限上堆（too large for stack）", "detail": "防止单帧撑爆初始 2 KiB 协程栈；对齐 > PtrSize 亦上堆", "tone": "amber"},
+    {"id": "q3", "kind": "question", "label": "是否经历未去虚拟化的接口调用、强制反射或动态大容切片？"},
+    {"id": "r_dyn", "kind": "recommend", "label": "保守上堆或走 32 B 混合分支", "detail": "未内联接口方法、Value.Interface/Pointer 或 cap > 32 B 切片走堆", "tone": "purple"},
+    {"id": "r_stack", "kind": "recommend", "label": "安全留在栈帧（EscNone）", "detail": "随函数返回零成本回收，不进 mcache，不增加 GC 扫描负担", "tone": "green"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "r_life", "label": "是（生命周期越界）", "tone": "red"},
+    {"from": "q1", "to": "q2", "label": "否（仅帧内存活）", "tone": "blue"},
+    {"from": "q2", "to": "r_size", "label": "是（触发容量上限）", "tone": "amber"},
+    {"from": "q2", "to": "q3", "label": "否（尺寸可控）", "tone": "blue"},
+    {"from": "q3", "to": "r_dyn", "label": "是（静态无法闭合）", "tone": "purple"},
+    {"from": "q3", "to": "r_stack", "label": "否（静态完全可见）", "tone": "green"}
+  ],
+  "note": "来源：cmd/compile/internal/escape/{solve,utils}.go 与 ir/cfg.go@go1.26.1。"
+}

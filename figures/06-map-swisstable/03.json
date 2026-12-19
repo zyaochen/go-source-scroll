@@ -1,0 +1,26 @@
+{
+  "type": "state_machine",
+  "title": "Go 1.23 双触发渐进扩容：写稀少会把旧桶长期锁死堆上",
+  "subtitle": "过载触发翻倍扩容，溢出过多触发等量整理；两类搬迁都只在写入和删除时逐步推进",
+  "badge": "状态机",
+  "row_height": 176,
+  "states": [
+    {"id": "steady", "label": "稳态读写", "sub": "oldbuckets == nil", "row": 0, "col": 0, "tone": "green", "icon": "server"},
+    {"id": "double", "label": "翻倍搬迁", "sub": "buckets=2^(B+1)，渐进分流 X/Y", "row": 0, "col": 1, "tone": "amber", "icon": "bolt"},
+    {"id": "same", "label": "等量整理", "sub": "sameSizeGrow，压扁稀疏溢出链", "row": 1, "col": 0, "tone": "blue", "icon": "clock"},
+    {"id": "stuck", "label": "旧桶滞留", "sub": "无后续写，1.5x 主桶长期常驻", "row": 1, "col": 1, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "steady", "to": "double", "label": "count > 6.5 * 2^B", "tone": "amber", "curve": -38},
+    {"from": "steady", "to": "same", "label": "noverflow >= 2^min(B,15)", "tone": "blue", "curve": -38},
+    {"from": "double", "to": "steady", "label": "nevacuate == 2^B 释放旧桶", "tone": "green", "curve": -38},
+    {"from": "same", "to": "steady", "label": "全桶重排完成", "tone": "green", "curve": -38},
+    {"from": "double", "to": "stuck", "label": "启动后只读少写", "tone": "red", "style": "dashed", "curve": 18}
+  ],
+  "guards_title": "搬迁不变量（Evacuation Guards）",
+  "guards": [
+    "单次 mapassign / mapdelete 最多搬迁 2 个旧桶（目标桶 + nevacuate 进度桶）",
+    "读路径永不触发搬迁：只读缓存跨过 6.5 阈值后会把 oldbuckets 永久留在活堆中"
+  ],
+  "note": "来源：runtime/map.go@go1.23.0（hashGrow / evacuate / tooManyOverflowBuckets）"
+}

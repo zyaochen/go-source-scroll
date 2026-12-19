@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "Go 1.5 到 1.21：先砍 STW 再驯服协助尾延迟",
+  "subtitle": "横向对比四个里程碑版本的标记算法、写屏障、步调策略与典型停顿表现",
+  "badge": "版本对照",
+  "width": 1140,
+  "name_col_width": 165,
+  "name_col_title": "里程碑版本",
+  "columns": ["写屏障与抢占", "Pacer 与内存控制", "典型 STW 停顿", "主要遗留代价"],
+  "rows": [
+    {
+      "name": "Go 1.5",
+      "subtitle": "2015-08",
+      "badge": "并发起步",
+      "tone": "slate",
+      "cells": [
+        "Dijkstra 插入写屏障 + 协作式函数序言抢占",
+        "初代比例步调器，目标 25% 后台 CPU，仅靠 GOGC",
+        "通常 < 10 ms（生产大盘 30–40 ms，Twitch 约 200 ms）",
+        "STW2 需重扫活跃栈与终结器，百万协程停顿仍高"
+      ]
+    },
+    {
+      "name": "Go 1.7",
+      "subtitle": "2016-08",
+      "badge": "列表瘦身",
+      "tone": "amber",
+      "cells": [
+        "仍为插入屏障，新增独立重扫协程列表与并发栈收缩",
+        "优化大型空闲栈与全局变量扫描路径",
+        "多核大协程服务降至 ~1 ms（Twitch 实测）",
+        "活跃协程极多时 STW 栈重扫仍无硬上界"
+      ]
+    },
+    {
+      "name": "Go 1.8",
+      "subtitle": "2017-02",
+      "badge": "混合屏障",
+      "tone": "blue",
+      "cells": [
+        "引入混合写屏障（Yuasa + Dijkstra），取消 STW 栈重扫",
+        "仍为单目标比例步调器，Mark Assist 波动明显",
+        "通常 < 0.1 ms，常见低至 0.01 ms",
+        "无函数调用死循环仍拖长 STW（至 1.14 异步抢占修复）"
+      ]
+    },
+    {
+      "name": "Go 1.19–1.21",
+      "subtitle": "2022–2023",
+      "badge": "软上限+降尾",
+      "tone": "green",
+      "cells": [
+        "混合写屏障 + 信号异步抢占 + per-P 512 槽 wbBuf",
+        "1.18 PI 步调计入栈根；1.19 GOMEMLIMIT+50% 限流；1.21 4 周期最大 consMark",
+        "微秒级 STW；1.21 应用尾延迟最高再降 40%",
+        "小对象随机指针图局部性瓶颈（留待 Go 1.26 Green Tea）"
+      ]
+    }
+  ],
+  "note": "来源：go.dev/doc/go1.5/1.7/1.8/1.14/1.18/1.19/1.21 与 go.dev/blog/ismmkeynote"
+}

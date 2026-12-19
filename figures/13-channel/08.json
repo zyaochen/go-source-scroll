@@ -1,0 +1,53 @@
+{
+  "type": "evolution_chain",
+  "title": "无锁提案因 FIFO 搁浅，Go 1.24 改重造底层锁",
+  "subtitle": "十年探索后 Go 放弃重写 hchan 为无锁队列，转而用 spinbitmutex 把多核竞争悬崖拉平",
+  "badge": "无锁分叉",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "2014 (#8899)",
+      "title": "Go channels on steroids",
+      "problem": "高并发缓冲 channel 被单锁拖慢",
+      "breakthrough": "每槽带 lap count 用 CAS 推进，真实业务提速 23%",
+      "new_pain": "唤醒后重抢不保 FIFO，select 原子协同极难验证",
+      "tone": "amber"
+    },
+    {
+      "era": "2015–2023",
+      "title": "提案 Unplanned 与多核悬崖",
+      "problem": "Go 1.6 锁定 FIFO，锁竞争在多核上急剧恶化",
+      "breakthrough": "补齐非阻塞无锁快路径（full/empty + atomic.Load）",
+      "new_pain": "Go 1.23 20 核 ChanContended 跌 14.0×，lock2 吃 88.6% CPU",
+      "tone": "red"
+    },
+    {
+      "era": "2024–2026 (#68578)",
+      "title": "spinbitmutex 重造底层锁",
+      "problem": "unlock2 无条件唤醒导致 20 核 6,000 ns 空转风暴",
+      "breakthrough": "bit 8 限 1 线程自旋，Go 1.26 14 核稳在 1.41×",
+      "new_pain": "单对象写入仍受硬件缓存行 MESI 一致性带宽封顶",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "墙内开花墙外香（Rust）",
+      "detail": "crossbeam-channel 与 Rust std::sync::mpmc 直接落地 Vyukov 2014 设计",
+      "tone": "purple"
+    },
+    {
+      "title": "Go 运行时务实边界",
+      "detail": "非阻塞快路径无锁 + 阻塞路径 spinbit 互斥锁，守住简洁与零饥饿",
+      "tone": "blue"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "工程判断",
+      "text": "14 ns 临界区撞上 6,000 ns 自旋（428.6× 错配）才是多核雪崩元凶，修锁比重写无锁 select 收益更高。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：golang/go#8899/#68578、runtime/lock_spinbit.go@go1.26.1 与 crossbeam-channel"
+}

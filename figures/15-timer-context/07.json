@@ -1,0 +1,31 @@
+{
+  "type": "spacetime",
+  "title": "取消沿 cancelCtx 树传播，自定义起旁路协程",
+  "subtitle": "标准 cancelCtx 借 &cancelCtxKey 零协程挂载 children 映射；自定义 Done() 退化为监听协程",
+  "badge": "传播时序",
+  "width": 1100,
+  "lane_height": 94,
+  "nodes": [
+    {"id": "caller", "label": "调用方 G", "role": "发起 cancel()", "tone": "blue", "icon": "crown"},
+    {"id": "root", "label": "Parent cancelCtx", "role": "持 children map", "tone": "green", "icon": "server"},
+    {"id": "child", "label": "Child timerCtx", "role": "内嵌 cancelCtx", "tone": "teal", "icon": "clock"},
+    {"id": "custom", "label": "自定义 Context", "role": "覆盖 Done() 通道", "tone": "red", "icon": "zzz"}
+  ],
+  "events": [
+    {"node": "root", "t": 5.2, "kind": "dot", "label": "err.Store + close(done)", "tone": "green"},
+    {"node": "child", "t": 6.8, "kind": "dot", "label": "close(done) + timer.Stop", "tone": "teal"},
+    {"node": "custom", "t": 3.4, "t2": 7.6, "kind": "gc_pause", "label": "旁路协程阻塞 select", "pos": "above", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "caller", "to": "root", "t1": 0.6, "t2": 1.6, "label": "WithTimeout(parent)", "mono": true, "tone": "blue"},
+    {"from": "root", "to": "child", "t1": 1.8, "t2": 2.7, "label": "p.children[child]={} (0 协程)", "tone": "green"},
+    {"from": "caller", "to": "custom", "t1": 2.8, "t2": 3.4, "label": "WithCancel(custom) -> go select", "mono": true, "tone": "red", "dashed": true},
+    {"from": "caller", "to": "root", "t1": 4.2, "t2": 5.0, "label": "cancel()", "mono": true, "tone": "blue"},
+    {"from": "root", "to": "child", "t1": 5.5, "t2": 6.6, "label": "持父锁递归 child.cancel(false)", "tone": "teal"},
+    {"from": "root", "to": "custom", "t1": 7.6, "t2": 8.8, "label": "<-parent.Done() 唤醒退出", "tone": "amber"}
+  ],
+  "callouts": [
+    {"node": "root", "t": 8.4, "text": "漏调子 cancel()：标准父节点滞留 children map（96-232 B/条）；自定义父节点每条额外泄漏 1 条协程（~2.3 KiB）。", "side": "bottom", "tone": "red"}
+  ],
+  "note": "来源：Go 1.26.1 src/context/context.go (propagateCancel, parentCancelCtx, cancel) 与 calc/15.py"
+}

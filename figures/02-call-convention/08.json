@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "三问界定纯 Go、SIMD、汇编与 cgo 边界",
+  "subtitle": "手写 Plan 9 汇编会失去内联并承担 ABI0 翻译与帧指针维护风险，可按收益层级逐级升级",
+  "badge": "工程决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "热路径是否已排除逃逸/越界，且无法被编译器内联或向量化？"},
+    {"id": "o_go", "kind": "recommend", "label": "保留纯 Go（ABIInternal + 内联）", "detail": "短函数直接内联（约 0.5 ns）或 4 B 寄存器调用，零跨 ABI 损耗", "tone": "green"},
+    {"id": "q2", "kind": "question", "label": "瓶颈是否来自批量加解密/哈希/向量运算（且目标支持 Go 1.26+）？"},
+    {"id": "o_simd", "kind": "recommend", "label": "优先评估 simd/archsimd 或标准库", "detail": "Go 1.26 实验包支持原生 SIMD 内建，兼顾内联与类型安全", "tone": "teal"},
+    {"id": "q3", "kind": "question", "label": "是否确需手写指令，且单次调用工作量显著大于数纳秒包装开销？"},
+    {"id": "o_asm", "kind": "recommend", "label": "avo 生成或规范 Plan 9 ABI0 汇编", "detail": "配非零帧保护 BP/R29、补齐栈位图，CI 跑 go vet -asmdecl -framepointer", "tone": "blue"},
+    {"id": "o_cgo", "kind": "recommend", "label": "已有成熟 C/C++ 库：走 cgo 切 g0 栈", "detail": "合并批处理摊平 entersyscall+asmcgocall 成本，按需加 #cgo noescape/nocallback", "tone": "purple"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：用 ABI0 汇编包装几条指令或手写 <ABIInternal>", "detail": "100M 次/秒短函数走 ABI0 额外吞掉 470.0 ms/s；依赖内部 ABI 随版本随时失效", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_go", "label": "否（纯 Go 足够）", "tone": "green"},
+    {"from": "q1", "to": "q2", "label": "是（确需指令级优化）", "tone": "blue"},
+    {"from": "q2", "to": "o_simd", "label": "是（规则向量运算）", "tone": "teal"},
+    {"from": "q2", "to": "q3", "label": "否（特殊指令或现成 C 库）", "tone": "amber"},
+    {"from": "q3", "to": "o_asm", "label": "批处理纯汇编（长循环）", "tone": "blue"},
+    {"from": "q3", "to": "o_cgo", "label": "复用大型 C 生态库", "tone": "purple"},
+    {"from": "o_asm", "to": "warn", "label": "短函数/破坏帧指针警示", "tone": "red"}
+  ],
+  "note": "来源：go.dev/doc/asm、go.dev/doc/go1.26、nsrip.com 与 calc/02.py"
+}

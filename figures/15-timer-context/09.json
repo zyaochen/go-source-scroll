@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "多路取消、超时控制与周期任务的工程选型树",
+  "subtitle": "按是否跨函数边界传播、单次还是周期、Go 版本门槛逐层决策",
+  "badge": "选型决策",
+  "width": 1240,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "取消或超时是否跨函数 / RPC / 子协程传播？"},
+    {"id": "q2", "kind": "question", "label": "需要超时截止，还是手动 / 带原因取消？"},
+    {"id": "q3", "kind": "question", "label": "单次超时等待，还是固定周期触发？"},
+    {"id": "o_to", "kind": "recommend", "label": "context.WithTimeout(Cause) + defer cancel()", "detail": "单调时钟免疫墙钟回拨；在创建函数内 defer cancel() 释放 AfterFunc 堆项", "tone": "blue"},
+    {"id": "o_cc", "kind": "recommend", "label": "WithCancelCause + AfterFunc / WithoutCancel", "detail": "保留真实取消原因（Go 1.20+）；收尾脱钩用 WithoutCancel（Go 1.21+）", "tone": "green"},
+    {"id": "o_after", "kind": "recommend", "label": "Go 1.23+ 直用 time.After；高频复用 NewTimer", "detail": "Go 1.23+ 未引用自动 GC 且 Reset 免排空；旧版或热循环显式 Stop", "tone": "teal"},
+    {"id": "o_tick", "kind": "recommend", "label": "time.NewTicker + defer Stop()（短命可用 Tick）", "detail": "慢消费者自动丢弃积压滴答；长期守护协程显式 Stop 明确生命周期", "tone": "purple"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：结构体覆写 cancelFn / 传裸墙钟时间", "detail": "覆写 cancelFn 绕过 go vet lostcancel（kubelet #139823）；裸墙钟怕 NTP 回拨", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "是（跨边界传播）", "tone": "blue"},
+    {"from": "q1", "to": "q3", "label": "否（局部单协程）", "tone": "teal"},
+    {"from": "q2", "to": "o_to", "label": "需截止超时", "tone": "blue"},
+    {"from": "q2", "to": "o_cc", "label": "手动 / 原因追踪", "tone": "green"},
+    {"from": "q3", "to": "o_after", "label": "单次超时", "tone": "teal"},
+    {"from": "q3", "to": "o_tick", "label": "周期心跳", "tone": "purple"},
+    {"from": "o_to", "to": "warn", "label": "高发误区", "tone": "red"}
+  ],
+  "note": "来源：Go 1.26.1 time & context 标准库文档、golang/go#37196/#61542 与 k8s#139823"
+}

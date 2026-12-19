@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "四起生产与开源案例映射 GMP 调度器的四类边界",
+  "subtitle": "从容器 CFS 冻结、小数核下取整死锁，到阻塞线程爆表与高核空窃取退化，每类故障都有清晰指纹",
+  "badge": "故障映射",
+  "width": 1160,
+  "name_col_width": 196,
+  "name_col_title": "案例与来源",
+  "columns": ["触发条件", "观测指纹", "调度器根因", "根治手段"],
+  "rows": [
+    {
+      "name": "Uber 负载均衡",
+      "subtitle": "公开基准 (2018-2019)",
+      "badge": "CFS 冻结",
+      "tone": "red",
+      "cells": [
+        "24 核宿主机跑 2.0 核配额，默认 GOMAXPROCS=24",
+        "RPS 跌至 22,191，P99.9 升至 76.19 ms，nr_throttled 达 131,923",
+        "24 线程 8.3 ms 烧光 200 ms 配额，剩余 91.7 ms 整容器冻结",
+        "缩至 GOMAXPROCS=2 后 RPS 升至 44,715 (+2.01×)，P99.9 降至 26.38 ms"
+      ]
+    },
+    {
+      "name": "Grab SinktoS3",
+      "subtitle": "公开复盘 (2023-05)",
+      "badge": "小数丢核",
+      "tone": "amber",
+      "cells": [
+        "VPA 将 Pod CPU 从 2.05 核压到 1.94 核 + automaxprocs",
+        "Kafka 消费积压，CPU 利用率反常下跌，VPA 停止扩容",
+        "automaxprocs 下取整为 P=1，0.94 核 (48.5%) 闲置诱发 VPA 误判",
+        "将 VPA 下限锁定 2 核（或升 Go 1.25 用 max(2, ceil(L))）"
+      ]
+    },
+    {
+      "name": "Docker Daemon",
+      "subtitle": "公开 Issue #15258 (2015)",
+      "badge": "线程耗尽",
+      "tone": "purple",
+      "cells": [
+        "单宿主机扩展至约 2,500 个容器，每容器占 3-4 个线程",
+        "fatal error: thread exhaustion（超过 10,000 线程上限）",
+        "阻塞 syscall 经 handoffp 持续拉起新 M，绕开 GOMAXPROCS",
+        "对阻塞 I/O 与 cgo 建固定工作池并发上限，慎抬 SetMaxThreads"
+      ]
+    },
+    {
+      "name": "56/64 核空窃取",
+      "subtitle": "公开 Issue #28808 (2018)",
+      "badge": "高核开销",
+      "tone": "blue",
+      "cells": [
+        "GOMAXPROCS=56/64 但瞬时并行度低，大量空 P 互扫",
+        "findRunnable / stealWork CPU 占比陡增，最坏 4 轮扫 220-252 队列",
+        "多自旋 M 轮询空队列引发跨核缓存行抖动，趋近 O(N^2)",
+        "运行时靠 idlepMask 与 2*nmspinning < busyP 控自旋，勿盲目超配 P"
+      ]
+    }
+  ],
+  "note": "来源：uber-go/automaxprocs#12、engineering.grab.com、moby/moby#15258、golang/go#28808 与 calc/11.py"
+}

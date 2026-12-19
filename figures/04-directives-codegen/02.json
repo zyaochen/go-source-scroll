@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "unsafe 六条规则与新 API 合法边界对照",
+  "subtitle": "凡把 uintptr 暂存变量再转回 Pointer 或越界前移 1 字节，都会在 GC 与栈移动下失效",
+  "badge": "硬核对照",
+  "width": 1160,
+  "name_col_width": 200,
+  "name_col_title": "模式 / API",
+  "columns": ["合法写法与语义", "典型非法反例", "checkptr / vet 拦截", "Go 1.26 推荐替代"],
+  "rows": [
+    {
+      "name": "规则(1) *T1→*T2",
+      "subtitle": "内存重解释",
+      "badge": "对齐约束",
+      "tone": "blue",
+      "cells": [
+        "T2 不大于 T1 且布局兼容（如 Float64bits）",
+        "指针目标未按 Align_ 对齐或跨出原分配对象",
+        "checkptrAlignment 校验对齐与跨对象",
+        "含指针目标保持自然对齐"
+      ]
+    },
+    {
+      "name": "规则(2)(3) 算术",
+      "subtitle": "Pointer↔uintptr",
+      "badge": "单表达式",
+      "tone": "amber",
+      "cells": [
+        "单表达式内转 uintptr 加减偏移再转回，落回原对象内",
+        "u := uintptr(p) 暂存后再转回，或指向末尾后 1 字节",
+        "checkptrArithmetic 比对 checkptrBase",
+        "Go 1.17+ unsafe.Add(p, n)"
+      ]
+    },
+    {
+      "name": "规则(4)(5) 边界",
+      "subtitle": "Syscall / reflect",
+      "badge": "编译期特例",
+      "tone": "teal",
+      "cells": [
+        "syscall.Syscall 参数位内联转换；reflect Pointer 立即转回",
+        "先赋给临时 uintptr 变量再传入 Syscall 或转换",
+        "go vet unsafeptr 报 possible misuse",
+        "汇编参数标注 //go:uintptrescapes"
+      ]
+    },
+    {
+      "name": "规则(6) Header",
+      "subtitle": "Go 1.21 已废弃",
+      "badge": "高危淘汰",
+      "tone": "red",
+      "cells": [
+        "仅可强转指向已有 slice/string 的 *SliceHeader",
+        "直接声明 var hdr reflect.SliceHeader 值结构体",
+        "GC 不扫描 uintptr Data，触发悬空指针",
+        "Slice/SliceData/String/StringData"
+      ]
+    }
+  ],
+  "note": "来源：Go 1.26.1 src/unsafe/unsafe.go、src/runtime/checkptr.go 与 Go 1.17/1.20/1.21 Release Notes。"
+}

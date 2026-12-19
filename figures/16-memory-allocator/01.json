@@ -1,0 +1,57 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 分配器五代演进：从全局锁到无锁分层",
+  "subtitle": "每一步重构都在解除高核数锁竞争或修复容器内存归还失真",
+  "badge": "演进链",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "Go 1.0–1.10",
+      "title": "TCMalloc 蓝本与连续虚拟堆",
+      "problem": "malloc 需在多协程下免锁且控制碎片",
+      "breakthrough": "引入 mcache/mcentral/mheap 三层与 67 档 size class",
+      "new_pain": "堆上限卡在 512 GiB，cgo/-race 偶发地址冲突",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.11–1.13",
+      "title": "64 MiB 稀疏堆与异步回收",
+      "problem": "连续 512 GiB 映射受限且空闲页滞留 5 分钟",
+      "breakthrough": "稀疏 heapArena 解除 512 GiB 上限，回收改异步",
+      "new_pain": "Go 1.12 MADV_FREE 使容器 RSS 虚高，mheap.lock 坍塌",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.14",
+      "title": "基数树页分配与每 P 页缓存",
+      "problem": "高核数下 mheap.lock 成为吞吐与尾延迟瓶颈",
+      "breakthrough": "5 层 Radix Tree 取代 treap，每 P 持 512 KiB pageCache",
+      "new_pain": "mcentral 互斥锁成为下一层高频小对象瓶颈",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.15–1.16",
+      "title": "无锁 spanSet 与 MADV_DONTNEED",
+      "problem": "mcentral 全局锁限速，MADV_FREE 误导容器监控",
+      "breakthrough": "partial/full 双无锁 spanSet，Linux 默认回退 MADV_DONTNEED",
+      "new_pain": "大对象清零与堆指针位图局部性仍有优化空间",
+      "tone": "teal"
+    },
+    {
+      "era": "Go 1.22–1.26",
+      "title": "对象内联元数据与堆基址随机化",
+      "problem": "全局堆位图缓存未命中高，固定堆基址削弱防护",
+      "breakthrough": ">512 B 含指针对象用 8 B header 提速 1-3%，1.26 随机基址",
+      "new_pain": "部分 >512 B 含指针对象因 +8 B 跨档，对齐退回 8 B",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "演进主线",
+      "text": "锁粒度一路下沉：全局 mheap.lock -> 每 P 512 KiB pageCache + 无锁 mcentral spanSet；归还策略则在吞吐与容器 RSS 可观测性间回归 MADV_DONTNEED。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：Go 1.11/1.12/1.14/1.15/1.16/1.22/1.26 Release Notes 与 Proposal #30333/#35112"
+}

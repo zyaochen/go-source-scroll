@@ -1,0 +1,23 @@
+{
+  "type": "decision_tree",
+  "title": "并发原语选型：何时用 channel、Mutex 或 atomic",
+  "subtitle": "围绕通信语义、多路复用需求与临界区长度分层选型，避免教条滥用 channel",
+  "badge": "选型决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "是否需要传递数据所有权、select 多路取消或背压编排？"},
+    {"id": "o_ch", "kind": "recommend", "label": "使用 channel（按需配缓冲）", "detail": "契合管道、任务分发与 ctx.Done() 编排；超时路径留缓冲 1 或 select Done 防泄漏", "tone": "blue"},
+    {"id": "q2", "kind": "question", "label": "共享状态更新能否收敛为单字标量读写或 CAS？"},
+    {"id": "o_at", "kind": "recommend", "label": "使用 sync/atomic", "detail": "无锁单指令（实测 0.34 ns/op，比 channel 快 42.5×），适合计数器、状态位与指针热切", "tone": "green"},
+    {"id": "o_mu", "kind": "recommend", "label": "使用 sync.Mutex / 分片锁", "detail": "短临界区保护 map/缓存（实测 3.29 ns/op，比 channel 快 4.39×），高并发按 key 分片", "tone": "teal"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：用单 channel 保护热状态或作全域信号量", "detail": "高核数下全进程争抢单把 hchan.lock，易复制 #57070 全部 P 卡死在 lock2/futex", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_ch", "label": "是（编排与流转）", "tone": "blue"},
+    {"from": "q1", "to": "q2", "label": "否（保护共享状态）", "tone": "teal"},
+    {"from": "q2", "to": "o_at", "label": "是（单字原子）", "tone": "green"},
+    {"from": "q2", "to": "o_mu", "label": "否（复合结构）", "tone": "teal"},
+    {"from": "o_ch", "to": "warn", "label": "高并发误用", "tone": "red"}
+  ],
+  "note": "来源：Effective Go、golang/go#57070 与 calc/13.py Go 1.26.1 基准"
+}

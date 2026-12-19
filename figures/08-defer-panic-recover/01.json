@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "defer 四代演进：从堆链分配到开放编码内联",
+  "subtitle": "从 Go 1.0 的堆链表到 Go 1.14 开放编码与 Go 1.22 统一状态机，每次提速都紧贴 98.1% 静态常见路径",
+  "badge": "演进链",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.0–1.12",
+      "title": "堆分配链表（deferproc）",
+      "problem": "动态与循环 defer 个数不可预知，只能放堆上按 LIFO 串链",
+      "breakthrough": "per-P 5 档尺寸池复用 _defer 与尾部参数，挂入 g._defer 链",
+      "new_pain": "单次约 50.0 ns/op，进出运行时阻断内联，热路径被迫手写解锁",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.13",
+      "title": "栈帧分配（deferprocStack）",
+      "problem": "cmd/go 中 363/370（98.1%）静态 defer 最多执行一次却白走堆池",
+      "breakthrough": "编译器在当前栈帧分配 _defer（heap=false），无写屏障挂链提速 30%",
+      "new_pain": "耗时仍需 35.4 ns/op，退出仍要调 deferreturn，依旧阻断内联",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.14",
+      "title": "开放编码内联（Open-Coded）",
+      "problem": "35.4 ns 与直接调用 4.4 ns 仍有 8 倍落差，写锁与短函数不敢用",
+      "breakthrough": "1 B deferBits 掩码 + 栈槽内联退出代码，压至 5.6 ns/op 接近直调",
+      "new_pain": "限 <=8 个 defer、NumDefers*NumReturns<=15、禁循环，需额外 FUNCDATA",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.18–1.26",
+      "title": "无参闭包、统一状态机与 AddCleanup",
+      "problem": "寄存器 ABI 下 _defer 膨至 72 B，panic/deferreturn 双轨维护易出漏洞",
+      "breakthrough": "1.18 统一 func()；1.22 迁入 _panic 缩回 48 B；1.24/1.25 补 AddCleanup",
+      "new_pain": "循环内 defer 仍退化至堆链，Go 1.23 rangefunc 需挂原子子链 deferprocat",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "热路径确定性清理（defer）",
+      "detail": "函数返回前必跑 LIFO；开放编码单次仅 5.6 ns，循环体内拆小函数防退化",
+      "tone": "blue"
+    },
+    {
+      "title": "GC 异步兜底清理（AddCleanup）",
+      "detail": "Go 1.24 新增、Go 1.25 并发执行；解耦对象无复活，只作资源兜底不代 Close",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "演进判据",
+      "text": "快路径尽量内联免进 runtime，冷路径（panic/Goexit）靠 FUNCDATA 慢速展开；这是 Go 运行时十年演化的共同母题。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Proposal #34481、Go 1.13/1.14/1.22/1.24/1.25 Release Notes、runtime/panic.go@go1.26"
+}

@@ -1,0 +1,68 @@
+{
+  "type": "log_tape",
+  "title": "本地 256 槽环缓冲与 runnext 溢满时一次搬 129 个 G",
+  "subtitle": "P 本地队列无锁存取保局部性；槽满触发 runqputslow 搬走半数加新 G，且每 61 轮查一次全局防饥饿",
+  "badge": "队列剖面",
+  "panels": [
+    {
+      "label": "(a) 快路径 runqput(pp, gp, next=true)：新唤醒 G 优先占 runnext，旧 runnext 顺延入 runq 尾",
+      "replicas": [
+        {
+          "label": "P0.runnext",
+          "role": "1 槽继承时间片",
+          "icon": "bolt",
+          "tone": "blue",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "G_new", "state": "committed"}
+          ]
+        },
+        {
+          "label": "P0.runq",
+          "role": "256 槽环缓冲",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "head: G1", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "G2", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "G_oldnext", "state": "uncommitted"},
+            {"idx": 4, "term": 0, "cmd": "tail->空", "state": "empty"}
+          ]
+        }
+      ],
+      "callout": "本地总容量 256 + 1 = 257 个 G；仅在 P0 独占写尾指针，其他 P 窃取只 CAS 推进 runqhead"
+    },
+    {
+      "label": "(b) 溢出路径 runqputslow：runq 满 256 槽时摘头 128 个 + 新 G 共 129 个批量挂入全局队列",
+      "replicas": [
+        {
+          "label": "P0.runq",
+          "role": "剩 128 槽",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 2, "cmd": "slot 128..255", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "剩 128 个 G", "state": "committed"},
+            {"idx": 3, "term": 0, "cmd": "空出 128 槽", "state": "empty"}
+          ]
+        },
+        {
+          "label": "sched.runq",
+          "role": "全局锁链表",
+          "icon": "crown",
+          "tone": "red",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 2, "cmd": "head 0..127", "state": "conflict"},
+            {"idx": 2, "term": 2, "cmd": "+G_new(129)", "state": "conflict"},
+            {"idx": 3, "term": 2, "cmd": "61轮抽1/批量", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "批量打包只抢一次 sched.lock；空闲 P 经 globrunqgetbatch 取 min(128, Q, Q/P+1) 个分摊"
+    }
+  ],
+  "note": "来源：runtime/proc.go@go1.25（runqput、runqputslow、globrunqgetbatch）与 calc/11.py"
+}

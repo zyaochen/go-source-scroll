@@ -1,0 +1,29 @@
+{
+  "type": "state_machine",
+  "title": "MVS 收缩与降级：逆后序去冗余、反向排除级联退版",
+  "subtitle": "Algorithm R 把 6 节点压缩为 2 条最小依赖；Algorithm 4 降 D 至 v1.3.0 且保住 E v1.2.0",
+  "badge": "算法状态",
+  "width": 1140,
+  "row_height": 172,
+  "states": [
+    {"id": "bl", "label": "BuildList 全集", "sub": "A 1.1, B 1.2, C 1.4, D 1.4, E 1.2", "row": 0, "col": 0, "tone": "blue", "icon": "server"},
+    {"id": "post", "label": "Req 后序遍历", "sub": "缓存每个选中版本的 Required 边", "row": 0, "col": 1, "tone": "teal", "icon": "clock"},
+    {"id": "min", "label": "逆后序收缩结果", "sub": "仅需 A v1.1.0, B v1.2.0 蕴含全图", "row": 0, "col": 2, "tone": "green", "icon": "crown"},
+    {"id": "cap", "label": "Downgrade 设上限", "sub": "目标 D <= v1.3.0，建 rdeps 反向图", "row": 1, "col": 0, "tone": "amber", "icon": "server"},
+    {"id": "excl", "label": "级联排除冲突集", "sub": "排除 D 1.4 -> C 1.4 -> B 1.2", "row": 1, "col": 1, "tone": "red", "icon": "crash"},
+    {"id": "prev", "label": "Previous 回退重算", "sub": "B 1.1, C 1.3, D 1.3；E 留 v1.2.0", "row": 1, "col": 2, "tone": "green", "icon": "server"}
+  ],
+  "transitions": [
+    {"from": "bl", "to": "post", "label": "Algorithm R", "tone": "blue", "curve": -16},
+    {"from": "post", "to": "min", "label": "跳过已覆盖节点", "tone": "green", "curve": -16},
+    {"from": "bl", "to": "cap", "label": "go get D@v1.3.0", "tone": "amber", "curve": -14},
+    {"from": "cap", "to": "excl", "label": "沿 rdeps 向上传染", "tone": "red", "curve": 16},
+    {"from": "excl", "to": "prev", "label": "退版并重跑 BuildList", "tone": "green", "curve": 16}
+  ],
+  "guards_title": "收缩与降级边界条件（cmd/go/internal/mvs/mvs.go）",
+  "guards": [
+    "Algorithm R（Req）：保证写入 go.mod 的最小集合重算后产生完全一致的 BuildList",
+    "Algorithm 4（Downgrade）：仅退涉事祖先（B/C），不牵连无冲突的 E v1.2.0，末尾重跑 BuildList 剔除幽灵依赖"
+  ],
+  "note": "来源：calc/21.py 算例复算与 cmd/go/internal/mvs/mvs.go:187-455。"
+}

@@ -1,0 +1,34 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "三层观测拓扑：从零停顿指标下钻到微秒追踪",
+  "subtitle": "metrics 常态守门、pprof 统计归因函数、trace 与 FlightRecorder 还原微秒级因果链",
+  "badge": "工具拓扑",
+  "body_height": 470,
+  "nodes": [
+    {"id": "met", "label": "runtime/metrics", "tag": "零 STW 常驻", "angle": -90, "tone": "green", "icon": "clock"},
+    {"id": "cpu", "label": "pprof CPU/Heap", "tag": "100Hz / 512KiB", "angle": -18, "tone": "blue", "icon": "server"},
+    {"id": "sync", "label": "pprof Mutex/Block", "tag": "按需开启采样", "angle": 54, "tone": "purple", "icon": "server"},
+    {"id": "tr", "label": "go tool trace", "tag": "1–2% 全事件流", "angle": 126, "tone": "amber", "icon": "crown"},
+    {"id": "fr", "label": "FlightRecorder", "tag": "10 MiB 环形窗", "angle": 198, "tone": "teal", "icon": "crown"}
+  ],
+  "groups": [
+    {"label": "常态监控层", "members": ["met"], "tone": "green"},
+    {"label": "统计采样层 (pprof)", "members": ["cpu", "sync"], "tone": "blue"},
+    {"label": "因果时序层 (trace)", "members": ["tr", "fr"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "met", "to": "cpu", "label": "分配/CPU 异动", "tone": "blue", "curve": 14},
+    {"from": "met", "to": "sync", "label": "mutex wait 升高", "tone": "purple", "curve": -12},
+    {"from": "met", "to": "fr", "label": "P99 超阈触发快照", "tone": "teal", "curve": -14},
+    {"from": "cpu", "to": "tr", "label": "热点平缓改查因果", "tone": "amber", "dashed": true, "curve": 16}
+  ],
+  "side_notes": [
+    {
+      "title": "分工原则",
+      "text": "metrics 回答「哪一类异常在发生」，pprof 回答「哪行代码花掉最多资源」，trace 回答「单个请求为何在某 50 ms 内停步」。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：Go Diagnostics Guide (go.dev/doc/diagnostics) 与 Go 1.25 FlightRecorder 设计。"
+}

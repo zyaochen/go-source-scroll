@@ -1,0 +1,40 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "go:generate 扫描指令交由 stringer 生成表",
+  "subtitle": "与 go build 解耦：逐行扫描指令、经 go/packages 解析常量，写出带漂移守卫的 39 B 静态查表",
+  "badge": "工作拓扑",
+  "width": 1160,
+  "body_height": 470,
+  "nodes": [
+    {"id": "src", "label": "源码文件", "tag": "//go:generate", "angle": -90, "tone": "blue", "icon": "server"},
+    {"id": "gen", "label": "go generate", "tag": "逐行扫描+环境变量", "angle": -18, "tone": "teal", "icon": "clock"},
+    {"id": "str", "label": "stringer", "tag": "AST+types 提常量", "angle": 54, "tone": "purple", "icon": "crown"},
+    {"id": "out", "label": "*_string.go", "tag": "32B串+7B索引", "angle": 126, "tone": "green", "icon": "server"},
+    {"id": "bld", "label": "go build", "tag": "校验 x[K-i] 守卫", "angle": 198, "tone": "amber", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "离线触发环（作者手动/CI）", "members": ["src", "gen", "str"], "tone": "blue"},
+    {"label": "产物入仓与编译环（go build）", "members": ["str", "out", "bld"], "tone": "green"}
+  ],
+  "edges": [
+    {"from": "src", "to": "gen", "label": "注入 $GOFILE/$GOPACKAGE", "tone": "blue", "curve": 14},
+    {"from": "gen", "to": "str", "label": "子进程执行", "tone": "teal", "curve": 14},
+    {"from": "str", "to": "out", "label": "写出 DO NOT EDIT", "tone": "purple", "curve": 14},
+    {"from": "out", "to": "bld", "label": "入库随包编译", "tone": "green", "curve": 14},
+    {"from": "bld", "to": "src", "label": "iota 错位即报错", "tone": "red", "dashed": true, "curve": 18}
+  ],
+  "side_notes": [
+    {
+      "title": "Go 1.26.1 实测",
+      "text": "标准库 GOROOT/src 含 163 条 //go:generate，其中 41 条调用 stringer（25.2%）；go/constant.Kind 查表仅占 39 B 零分配。",
+      "tone": "green"
+    },
+    {
+      "title": "Go 1.24 协同",
+      "text": "go.mod 新增 tool 指令后，可用 go tool stringer 锁定生成器版本，不再需要 tools.go 空导入。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Go 1.26.1 src/cmd/go/internal/generate/generate.go、src/go/constant/kind_string.go 与 Go 1.24 Release Notes。"
+}

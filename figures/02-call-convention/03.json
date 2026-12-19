@@ -1,0 +1,50 @@
+{
+  "type": "log_tape",
+  "title": "amd64 与 arm64 栈帧在 FP 位差一字",
+  "subtitle": "amd64 由 CALL 压入返回地址、RBP 存帧顶；arm64 由被调者把 R30 存 0(RSP)、R29 存 -8(RSP)",
+  "badge": "栈帧剖面",
+  "panels": [
+    {
+      "label": "(a) amd64 栈帧（RSP 8 字节对齐，无链接寄存器，CALL 硬件压入 return PC）",
+      "replicas": [
+        {
+          "label": "Caller→Callee",
+          "role": "amd64 栈帧",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "Caller 预留 spill", "state": "pending"},
+            {"idx": 2, "term": 1, "cmd": "stack args/rets", "state": "pending"},
+            {"idx": 3, "term": 2, "cmd": "return PC (8B)", "state": "committed"},
+            {"idx": 4, "term": 2, "cmd": "saved RBP ←BP", "state": "committed"},
+            {"idx": 5, "term": 2, "cmd": "locals", "state": "committed"},
+            {"idx": 6, "term": 2, "cmd": "outgoing ←RSP", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "amd64 序言执行 PUSHQ BP; MOVQ SP, BP; SUBQ $N, SP，无栈空间叶函数可省 RBP"
+    },
+    {
+      "label": "(b) arm64 栈帧（RSP 16 字节对齐，R30=LR 存 0(RSP)，R29=FP 存被调栈下方 -8(RSP)）",
+      "replicas": [
+        {
+          "label": "Caller→Callee",
+          "role": "arm64 栈帧",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "Caller 预留 spill", "state": "pending"},
+            {"idx": 2, "term": 2, "cmd": "locals", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "outgoing args", "state": "committed"},
+            {"idx": 4, "term": 2, "cmd": "0(RSP)=R30(LR)", "state": "committed"},
+            {"idx": 5, "term": 3, "cmd": "-8(RSP)=R29(FP)", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "高危细节：-8(RSP) 归调用者存放旧 R29，C 风格 stp x29,x30,[sp,#-16]! 会直接将其覆写"
+    }
+  ],
+  "note": "来源：src/cmd/compile/abi-internal.md@go1.26 与 arrow-go#170"
+}

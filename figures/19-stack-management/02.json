@@ -1,0 +1,49 @@
+{
+  "type": "log_tape",
+  "title": "栈底 928 B 警戒区将序言压成单条比较指令",
+  "subtitle": "2 KiB 初始用户栈按高地址向低地址生长，stackguard0 = stack.lo + 928 B（非 -race）",
+  "badge": "栈布局剖面",
+  "panels": [
+    {
+      "label": "(a) 稳态用户栈 [stack.lo, stack.hi)：小帧 <= 128 B 只需单次比较 SP <= stackguard0",
+      "replicas": [
+        {
+          "label": "User G Stack",
+          "role": "2048 B / 低->高",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "Nosplit 800B", "state": "conflict"},
+            {"idx": 2, "term": 0, "cmd": "Small 128B", "state": "uncommitted"},
+            {"idx": 3, "term": 1, "cmd": "可用空闲区", "state": "empty"},
+            {"idx": 4, "term": 1, "cmd": "当前帧 SP", "state": "committed"},
+            {"idx": 5, "term": 1, "cmd": "Caller 帧", "state": "committed"},
+            {"idx": 6, "term": 1, "cmd": "stack.hi", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "stack.lo + 800 B 为 NOSPLIT 调用链保底（含 morestack），再加 128 B 即 stackguard0（+928 B）"
+    },
+    {
+      "label": "(b) 三档序言与毒化值：sysmon 写 stackPreempt (0xfffffade) 复用同一比较路径触发抢占",
+      "replicas": [
+        {
+          "label": "Prologue",
+          "role": "按帧长分 3 档",
+          "icon": "bolt",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "<=128B 直比SP", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "129..4096B 算偏移", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": ">4096B 防下溢查", "state": "uncommitted"},
+            {"idx": 4, "term": 4, "cmd": "stackPreempt 毒化", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "stackguard0 被置为 0xfffffade / stackFork / stackForceMove 时，任何正常 SP 必失配并进入 morestack"
+    }
+  ],
+  "note": "来源：runtime/stack.go、internal/abi/stack.go@go1.26（StackNosplitBase=800, StackSmall=128, StackBig=4096）"
+}

@@ -1,0 +1,69 @@
+{
+  "type": "log_tape",
+  "title": "go.sum 双层哈希链：从文件摘要到透明日志瓦片",
+  "subtitle": "dirhash.Hash1 对排序清单做二次 SHA-256，任一字节被改即触发校验中断",
+  "badge": "校验纸带",
+  "panels": [
+    {
+      "label": "(a) 正常校验链：example.com/kv@v1.4.0 源码树 -> dirhash.Hash1 -> go.sum & sumdb 瓦片验证",
+      "replicas": [
+        {
+          "label": "dirhash 输入",
+          "role": "按路径排序",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "go.mod (4474cd..)", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "kv.go (e84db6..)", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "kv_test (f52eff..)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "go.sum + tlog",
+          "role": "双签瓦片 H=8",
+          "icon": "crown",
+          "tone": "green",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "/go.mod h1:GHS5..", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": ".zip h1:2kPP..", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "Ed25519+MLDSA44", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "256 哈希/瓦片（8.0 KiB）；2000 万条记录仅需 25 层包含证明（800 B）、至多拉取 4 个瓦片"
+    },
+    {
+      "label": "(b) 中间人或镜像篡改 kv.go 单字节：二次 SHA-256 雪崩偏移，本地立即 fatal 中断",
+      "replicas": [
+        {
+          "label": "下载源码树",
+          "role": "kv.go 遭篡改",
+          "icon": "server",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "go.mod (4474cd..)", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "kv.go (被改写)", "state": "conflict"},
+            {"idx": 3, "term": 1, "cmd": "kv_test (f52eff..)", "state": "committed"}
+          ]
+        },
+        {
+          "label": "checkModSum",
+          "role": "拒绝写入",
+          "icon": "crown",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "/go.mod h1:GHS5..", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "h1:SBWp.. != 2kPP", "state": "conflict"},
+            {"idx": 3, "term": 2, "cmd": "SECURITY ERROR", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "即使代理已被攻破，只要本地 go.sum 或 sum.golang.org 透明日志存在记录，篡改包无法通过校验"
+    }
+  ],
+  "note": "来源：calc/21.py 实算输出、dirhash/hash.go 与 go.dev/blog/go-256ecc-pqc。"
+}

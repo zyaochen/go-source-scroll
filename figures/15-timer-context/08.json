@@ -1,0 +1,85 @@
+{
+  "type": "matrix_diff",
+  "title": "context 六类派生原语的内存、开销与泄漏边界",
+  "subtitle": "对照结构体字节、是否挂父映射、是否入定时器堆与漏调 cancel() 的后果",
+  "badge": "横向对照",
+  "width": 1140,
+  "name_col_width": 190,
+  "name_col_title": "派生函数",
+  "columns": ["节点结构与体积", "传播与查找开销", "是否入定时器堆", "漏调 cancel() 的泄漏形态"],
+  "rows": [
+    {
+      "name": "WithCancel",
+      "subtitle": "Go 1.7 / 1.20 Cause",
+      "badge": "96 B / 2 分配",
+      "tone": "blue",
+      "cells": [
+        "cancelCtx 80 B + 闭包 16 B；done 通道懒分配 112 B",
+        "标准父零协程挂 children；自定义父起 1 条旁路协程",
+        "否",
+        "滞留父 children 映射至父取消；自定义父另漏 1 协程"
+      ]
+    },
+    {
+      "name": "WithDeadline",
+      "subtitle": "绝对截止时间",
+      "badge": "112 B + 定时器",
+      "tone": "amber",
+      "cells": [
+        "timerCtx 112 B + timeTimer 112 B（含 AfterFunc 闭包）",
+        "若父截止更早直接退化为 WithCancel(parent)",
+        "是（AfterFunc 必入 P 堆）",
+        "Go 1.23+ 仍滞留父映射与 P 堆，直至截止时间到期"
+      ]
+    },
+    {
+      "name": "WithTimeout",
+      "subtitle": "相对时长封装",
+      "badge": "含单调时钟",
+      "tone": "amber",
+      "cells": [
+        "等价 WithDeadline(parent, time.Now().Add(d))",
+        "继承 time.Now() 单调读数，免疫墙钟回拨",
+        "是（AfterFunc 必入 P 堆）",
+        "500 req/s x 10m 漏停稳态驻留 30 万堆项约 84.7 MiB"
+      ]
+    },
+    {
+      "name": "WithValue",
+      "subtitle": "请求级元数据",
+      "badge": "48 B 单链",
+      "tone": "teal",
+      "cells": [
+        "valueCtx 48 B（Context + key + val 三接口）",
+        "不可变链表 O(d) 遍历：深 128 层耗时 236.7 ns（慢 83.3x）",
+        "否",
+        "无 cancel；但深链与大值对象随长生命周期 ctx 滞留"
+      ]
+    },
+    {
+      "name": "WithoutCancel",
+      "subtitle": "Go 1.21 新增",
+      "badge": "16 B 零协程",
+      "tone": "green",
+      "cells": [
+        "withoutCancelCtx 16 B；Done()=nil, Err()=nil",
+        "保留上游 Value 链，透传拦截 cancelCtxKey 使 Cause=nil",
+        "否",
+        "无 cancel；适用于请求返回后仍要收尾的异步审计/写回"
+      ]
+    },
+    {
+      "name": "AfterFunc",
+      "subtitle": "Go 1.21 新增",
+      "badge": "104 B 回调",
+      "tone": "purple",
+      "cells": [
+        "afterFuncCtx 104 B（cancelCtx + sync.Once + f）",
+        "取消时以独立协程执行 f；stop() 基于 Once 幂等退订",
+        "否（复用父取消）",
+        "漏调 stop() 会钉死回调闭包在父 children 直到父取消"
+      ]
+    }
+  ],
+  "note": "来源：Go 1.26.1 src/context/context.go 与 calc/15.py（64 位架构）"
+}

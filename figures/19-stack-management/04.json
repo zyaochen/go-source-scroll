@@ -1,0 +1,33 @@
+{
+  "type": "spacetime",
+  "title": "morestack 切 g0 拷贝并重定位全栈指针",
+  "subtitle": "用户帧序言失配后跳入 runtime.morestack，切至系统栈 g0 完成分配、memmove 与指针改写",
+  "badge": "扩栈时序",
+  "width": 1100,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "userg", "label": "User G", "role": "用户协程栈", "tone": "blue", "icon": "bolt"},
+    {"id": "g0", "label": "m.g0", "role": "系统调度栈", "tone": "purple", "icon": "crown"},
+    {"id": "alloc", "label": "stackalloc", "role": "栈池 / mheap", "tone": "teal", "icon": "server"},
+    {"id": "gc", "label": "GC / Chan", "role": "并发扫描与锁", "tone": "amber", "icon": "clock"}
+  ],
+  "events": [
+    {"node": "userg", "t": 0.9, "kind": "dot", "label": "SP <= stackguard0", "tone": "red"},
+    {"node": "userg", "t": 2.6, "t2": 8.4, "kind": "gc_pause", "label": "User G 暂停 (_Gcopystack)", "pos": "above", "tone": "purple"},
+    {"node": "g0", "t": 3.1, "kind": "dot", "label": "casgstatus -> Gcopystack", "pos": "above", "tone": "purple"},
+    {"node": "g0", "t": 7.0, "kind": "commit", "label": "memmove + adjustframe", "pos": "above", "tone": "blue"},
+    {"node": "userg", "t": 9.5, "kind": "commit", "label": "重执行原函数序言", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "userg", "to": "g0", "t1": 1.3, "t2": 2.3, "label": "morestack() 存 sched 切 g0", "mono": true, "tone": "blue"},
+    {"from": "g0", "to": "gc", "t1": 3.2, "t2": 4.1, "label": "阻断并发 scanstack", "tone": "amber"},
+    {"from": "g0", "to": "alloc", "t1": 4.5, "t2": 5.5, "label": "stackalloc(2 * oldsize)", "mono": true, "tone": "teal"},
+    {"from": "g0", "to": "gc", "t1": 5.7, "t2": 6.6, "label": "syncadjustsudogs 锁通道", "mono": true, "tone": "amber", "dashed": true},
+    {"from": "g0", "to": "alloc", "t1": 7.9, "t2": 8.6, "label": "stackfree(old)", "mono": true, "tone": "slate"},
+    {"from": "g0", "to": "userg", "t1": 8.7, "t2": 9.3, "label": "gogo(&gp.sched)", "mono": true, "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "gc", "t": 6.8, "text": "单次 16->32 KiB 拷贝约 6.92 us，其中指针重定位占 83.6%，memmove 仅占 11.2%。", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "来源：runtime/asm_amd64.s、runtime/stack.go@go1.26 与 calc/19.py"
+}

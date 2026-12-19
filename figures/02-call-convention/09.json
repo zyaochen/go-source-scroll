@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "帧指针竞态、X15 泄漏与爆栈倒逼四次加固",
+  "subtitle": "2023–2026 年四类公开案例覆盖尾声竞态、手写汇编覆写、ABI 包装器跳过与 NOSPLIT 溢出",
+  "badge": "故障复盘",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "2023-10 · #63830",
+      "title": "Datadog arm64 尾声单指令窗崩溃",
+      "problem": "尾声先 add sp,#48 释放栈帧再恢复 x29，SIGURG 击中该窗口覆写旧帧",
+      "breakthrough": "Go 1.22（c9888bd）改为先恢复 R29 再 MOVD.P 弹栈返回，消除 UAF 窗口",
+      "new_pain": "第三方 arm64 汇编若按 C 习惯写 stp x29,x30,[sp,#-16]! 仍会撞毁链条",
+      "tone": "amber"
+    },
+    {
+      "era": "2024-10 · Arrow #170",
+      "title": "Apache Arrow Go 覆写调用者 FP",
+      "problem": "arm64 NEON 汇编误覆写 -8(RSP) 处的调用方保存 R29，导致 fpTracebackPCs 崩溃",
+      "breakthrough": "PR #170 修正帧保存位置；排查期可用 GODEBUG=tracefpunwindoff=1 应急",
+      "new_pain": "go vet framepointer 偏保守，大帧拆分 SP 调整仍潜藏更隐蔽竞态",
+      "tone": "red"
+    },
+    {
+      "era": "2025-10 · Cloudflare",
+      "title": "arm64 大帧尾声双 ADD 拆指令崩溃",
+      "problem": "obj7.go 将 >4096 B（1<<12）弹栈拆为两条 ADD，抢占落入其间致 SP 半更新",
+      "breakthrough": "Go 1.23.12 / 1.24.6 / 1.25.0 改用临时寄存器构造偏移后单指令更新 RSP",
+      "new_pain": "跨语言回调若绕过 ABI0 包装器，仍可能破坏固定寄存器不变量",
+      "tone": "blue"
+    },
+    {
+      "era": "2024–2026 · #69813/#78934",
+      "title": "NOSPLIT 792 B 爆栈与 X15 零值泄漏",
+      "problem": "调试禁内联令 Syscall15 突破 792 B；CL 765581 跳过 ABI0 包装器漏清 X15",
+      "breakthrough": "压缩 nosplit 链并在 cgocallback 显式清零 X15；bpftrace 改按 reg(ax) 取参",
+      "new_pain": "工具链与观测探针需持续追踪 ABIInternal 版本差异",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "线上应急止血",
+      "detail": "fpTracebackPCs 崩溃设 GODEBUG=tracefpunwindoff=1；升级至 Go 1.23.12+/1.24.6+/1.25+",
+      "tone": "red"
+    },
+    {
+      "title": "CI 静态防线",
+      "detail": "全量跑 go vet -asmdecl -framepointer；eBPF uprobe 避免套用 C System V arg0",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心教训",
+      "text": "异步抢占（SIGURG）把栈指针、帧指针与固定寄存器的单指令不变量变成了运行时并发约束，缺一即崩。",
+      "tone": "purple"
+    }
+  ],
+  "note": "来源：Cloudflare Blog (2025-10)、nsrip.com (2024)、go#63830、arrow-go#170、go#69813、go#78934"
+}

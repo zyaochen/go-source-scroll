@@ -1,0 +1,27 @@
+{
+  "type": "state_machine",
+  "title": "sendLock 与 seq 序号阻断陈旧滴答",
+  "subtitle": "对比 Go 1.22 缓冲 1 槽竞态与 Go 1.23+ 同步通道消除 Stop/Reset 陈旧值",
+  "badge": "并发协议",
+  "row_height": 176,
+  "states": [
+    {"id": "armed", "label": "运行中 (seq=k)", "sub": "len(C)=0, cap(C)=0，t.when > 0", "row": 0, "col": 0, "tone": "blue", "icon": "clock"},
+    {"id": "sending", "label": "触发中 (isSending>0)", "sub": "已放 t.mu，待抢 sendLock 发值", "row": 0, "col": 1, "tone": "amber", "icon": "server"},
+    {"id": "stopped", "label": "Stop/Reset 介入", "sub": "持 sendLock+t.mu，seq++ 并 drain", "row": 1, "col": 0, "tone": "green", "icon": "crown"},
+    {"id": "dropped", "label": "旧发送作废 (no-op)", "sub": "抢到 sendLock 见 t.seq != seq", "row": 1, "col": 1, "tone": "slate", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "armed", "to": "sending", "label": "到期 unlockAndRun: isSending++", "tone": "amber", "curve": -20},
+    {"from": "armed", "to": "stopped", "label": "用户调用 Stop() / Reset(d)", "tone": "green", "curve": -26},
+    {"from": "sending", "to": "stopped", "label": "Stop/Reset 抢先拿 sendLock", "tone": "green", "curve": -16},
+    {"from": "stopped", "to": "dropped", "label": "seq=k+1 放锁 -> 唤醒方校验失败", "tone": "red", "curve": 20},
+    {"from": "stopped", "to": "armed", "label": "Reset 新时间 + timerchandrain", "tone": "blue", "style": "dashed", "curve": 30}
+  ],
+  "guards_title": "Go 1.23 消除旧值的三道防线（#37196）",
+  "guards": [
+    "防线 1：Stop/Reset 持 sendLock+t.mu 递增 t.seq，使在途旧发送在解锁后比对 t.seq != seq 时变为空操作",
+    "防线 2：isSending>0 或 timerchandrain(hchan) 排空内部槽时，Stop/Reset 准确返回 true 且不留旧时间戳",
+    "防线 3：hchan.timer != nil 对外将 len(t.C) 与 cap(t.C) 固定为 0，语义等同同步无缓冲通道"
+  ],
+  "note": "来源：Go 1.26.1 src/runtime/time.go (stop/modify/unlockAndRun) 与 golang/go#37196"
+}

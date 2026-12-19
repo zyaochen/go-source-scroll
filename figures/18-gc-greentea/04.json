@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "FIFO Span 队列攒批提升每页扫描密度",
+  "subtitle": "每 P 256 槽 FIFO 环形队列延迟出队，配合无锁 SPMC 链跨 P 窃取，让同页对象自然汇合",
+  "badge": "时序漫话",
+  "width": 1080,
+  "lane_height": 94,
+  "nodes": [
+    {"id": "p0", "label": "P0 Mark Worker", "role": "256 槽 FIFO 队", "tone": "blue", "icon": "crown"},
+    {"id": "spanb", "label": "Span B (8 KiB)", "role": "marks/scans/owned", "tone": "green", "icon": "server"},
+    {"id": "spmc", "label": "P0 SPMC 链", "role": "spillPeriod=64", "tone": "purple", "icon": "clock"},
+    {"id": "p1", "label": "P1 Mark Worker", "role": "跨 P 窃取扫描", "tone": "teal", "icon": "server"}
+  ],
+  "events": [
+    {"node": "spanb", "t": 1.6, "kind": "dot", "label": "obj#3 置 marks, owned=1", "tone": "amber"},
+    {"node": "spanb", "t": 4.2, "kind": "dot", "label": "累积 64 标, owned=2", "tone": "blue"},
+    {"node": "p1", "t": 8.4, "kind": "commit", "label": "ScanSpanPacked 批扫完成", "pos": "above", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "p0", "to": "spanb", "t1": 0.6, "t2": 1.5, "label": "tryDeferToSpanScan(obj#3)", "mono": true, "tone": "amber"},
+    {"from": "p0", "to": "spmc", "t1": 2.4, "t2": 3.5, "label": "FIFO 攒满 64 次 spill <=16", "tone": "purple"},
+    {"from": "p1", "to": "spanb", "t1": 3.6, "t2": 4.1, "label": "并发发现 obj#12..#99 置 marks", "tone": "blue"},
+    {"from": "spmc", "to": "p1", "t1": 5.2, "t2": 6.4, "label": "tryStealSpan() CAS 窃取半队", "mono": true, "tone": "teal"},
+    {"from": "p1", "to": "spanb", "t1": 6.6, "t2": 7.4, "label": "release()+spanSetScans", "mono": true, "tone": "green"}
+  ],
+  "callouts": [
+    {"node": "p0", "t": 5.4, "text": "FIFO 刻意拉长 Span 在队停留时间；对比 LIFO 立即弹出，每页平均累积密度显著更高。", "side": "top", "tone": "blue"}
+  ],
+  "note": "来源：runtime/mgcmark_greenteagc.go@go1.26（ring=256、spillPeriod=64、spillMax=16、初始 SPMC cap=1024）"
+}

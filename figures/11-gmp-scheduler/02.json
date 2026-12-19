@@ -1,0 +1,38 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "GMP 三角把缓存与队列留在逻辑核，释放阻塞线程",
+  "subtitle": "GOMAXPROCS 只限定同时执行 Go 代码的 P 数量，不限制陷入系统调用的 OS 线程 M 总数",
+  "badge": "三角拓扑",
+  "body_height": 480,
+  "nodes": [
+    {"id": "p", "label": "P（逻辑处理器）", "tag": "runq[256]+mcache", "angle": -90, "tone": "blue", "icon": "crown"},
+    {"id": "m", "label": "M（OS 线程）", "tag": "g0 调度栈+curg", "angle": -18, "tone": "teal", "icon": "server"},
+    {"id": "g", "label": "G（Goroutine）", "tag": "stack+gobuf+状态", "angle": 54, "tone": "green", "icon": "bolt"},
+    {"id": "grq", "label": "Global RunQ", "tag": "sched.runq 溢出池", "angle": 126, "tone": "amber", "icon": "clock"},
+    {"id": "sys", "label": "Syscall M", "tag": "无 P / 限 10000 线程", "angle": 198, "tone": "red", "icon": "crash"}
+  ],
+  "groups": [
+    {"label": "活跃执行单元（受 GOMAXPROCS 约束）", "members": ["p", "m", "g"], "tone": "blue"},
+    {"label": "全局溢出与阻塞路径（脱离 P 约束）", "members": ["grq", "sys"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "m", "to": "p", "label": "绑定 m.p 才跑 Go", "tone": "blue", "curve": -22},
+    {"from": "p", "to": "g", "label": "本地无锁取 G", "tone": "green", "curve": 20},
+    {"from": "p", "to": "grq", "label": "满 256 溢 129", "tone": "amber", "curve": 24},
+    {"from": "m", "to": "sys", "label": "慢调解绑 handoffp", "tone": "red", "dashed": true, "curve": 30}
+  ],
+  "side_notes": [
+    {
+      "title": "为什么多出 P 层",
+      "text": "GM 模型按 M 挂 mcache，活跃与总线程比达 1:100 时（800 M × 2 MiB）耗 1,600 MiB；迁到 8 个 P 仅 16 MiB（降 100×）。",
+      "tone": "blue"
+    },
+    {
+      "title": "容量双上限",
+      "text": "活跃 P 数由 GOMAXPROCS 决定；阻塞 OS 线程 M 不受其限制，仅受 sched.maxmcount = 10000 保护。",
+      "tone": "red"
+    }
+  ],
+  "note": "来源：runtime/runtime2.go、runtime/proc.go@go1.25 与 Vyukov (2012)"
+}

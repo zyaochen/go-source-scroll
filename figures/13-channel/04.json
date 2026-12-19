@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "直接传递绕过缓冲，由对端加写屏障跨栈写入",
+  "subtitle": "G1 先阻塞在 recvq，G2 到达后持锁调用 sendDirect 跨栈写入 G1 栈槽，再解锁并 goready",
+  "badge": "握手时序",
+  "width": 1080,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "g1", "label": "G1 接收者", "role": "先到阻塞", "tone": "teal", "icon": "zzz"},
+    {"id": "hc", "label": "hchan", "role": "lock + recvq", "tone": "blue", "icon": "clock"},
+    {"id": "g2", "label": "G2 发送者", "role": "后到直传", "tone": "green", "icon": "crown"},
+    {"id": "gc", "label": "GC / Sched", "role": "写屏障与唤醒", "tone": "purple", "icon": "server"}
+  ],
+  "events": [
+    {"node": "g1", "t": 2.4, "t2": 6.8, "kind": "gc_pause", "label": "gopark 休眠", "pos": "above", "tone": "amber"},
+    {"node": "hc", "t": 4.2, "kind": "dot", "label": "出队 sg", "tone": "blue"},
+    {"node": "g1", "t": 7.4, "kind": "dot", "label": "直接读到值", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "g1", "to": "hc", "t1": 0.6, "t2": 1.8, "label": "enqueue(recvq) + unlock", "mono": true, "tone": "teal"},
+    {"from": "g2", "to": "hc", "t1": 3.0, "t2": 4.0, "label": "lock + recvq.dequeue()", "mono": true, "tone": "blue"},
+    {"from": "g2", "to": "gc", "t1": 4.4, "t2": 5.2, "label": "typeBitsBulkBarrier", "mono": true, "tone": "purple"},
+    {"from": "g2", "to": "g1", "t1": 5.4, "t2": 6.2, "label": "memmove(sg.elem, ep)", "mono": true, "tone": "green"},
+    {"from": "g2", "to": "gc", "t1": 6.4, "t2": 7.1, "label": "unlock 后 goready(G1)", "mono": true, "tone": "blue"}
+  ],
+  "callouts": [
+    {"node": "gc", "t": 5.8, "text": "先 unlock(hchan.lock) 再 goready(G1)，避免与栈收缩争锁死锁。", "side": "bottom", "tone": "red"}
+  ],
+  "note": "来源：runtime/chan.go send()/sendDirect()@go1.26.1"
+}

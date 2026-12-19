@@ -1,0 +1,53 @@
+{
+  "type": "evolution_chain",
+  "title": "channel 十六年演进：从互斥锁到 spinbit 与泄漏剖析",
+  "subtitle": "守住 hchan.lock 简化 select 与 FIFO，把提速重点转向直接传递、底层锁重构与 GC 泄漏检测",
+  "badge": "演进总览",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "Go 1.0–1.5",
+      "title": "环形队列 + 唤醒重试",
+      "problem": "多线程安全共享环形缓冲与等待队列",
+      "breakthrough": "以 hchan.lock 统一保护 buf、sendq 与 recvq",
+      "new_pain": "过路协程插队抢锁，阻塞协程长期饥饿（#11506）",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.6–1.8",
+      "title": "FIFO 直接交接 + 写屏障",
+      "problem": "消除过路插队与跨栈直写漏标风险",
+      "breakthrough": "由唤醒者代劳数据复制，Go 1.8 补全跨栈写屏障",
+      "new_pain": "严格 FIFO 与 Vyukov 无锁提案（#8899）语义冲突",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.23–1.26",
+      "title": "spinbit 锁 + 泄漏剖析",
+      "problem": "多核锁竞争 14.0× 崩塌与线上阻塞泄漏难查",
+      "breakthrough": "Go 1.24 spinbit 走平至 1.41×，Go 1.26 引入 goroutineleak",
+      "new_pain": "共享热点 channel 仍受单缓存行跨核一致性限制",
+      "tone": "blue"
+    }
+  ],
+  "branches": [
+    {
+      "title": "Go 1.23 同步 timer",
+      "detail": "hchan 新增 timer 字段，len/cap 归 0 消除 Reset 脏读",
+      "tone": "teal"
+    },
+    {
+      "title": "Go 1.25 synctest 泡泡",
+      "detail": "hchan 扩至 112 B 记 bubble，实现并发测试虚拟时钟",
+      "tone": "green"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心取舍",
+      "text": "Go 没有把 hchan 改成全无锁，而是保住 FIFO 与 select 正确性，再把底下的 runtime.mutex 彻底重写。",
+      "tone": "purple"
+    }
+  ],
+  "note": "来源：runtime/chan.go@go1.26.1、golang/go#8899/#11506/#68578 与 Go 1.23–1.26 Release Notes"
+}

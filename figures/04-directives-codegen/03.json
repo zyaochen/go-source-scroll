@@ -1,0 +1,30 @@
+{
+  "type": "state_machine",
+  "title": "checkptr 用对齐、跨对象与基址三关拦截",
+  "subtitle": "-race / -msan / -asan 默认开启 -d=checkptr=1；-d=checkptr=2 强制转换目标逃逸上堆",
+  "badge": "状态机涂鸦",
+  "width": 1160,
+  "row_height": 176,
+  "states": [
+    {"id": "entry", "label": "unsafe 转换 / 算术", "sub": "walk 阶段插桩 (*T)(p)、Add、Slice、String", "row": 0, "col": 0, "tone": "blue", "icon": "server"},
+    {"id": "align", "label": "checkptrAlignment", "sub": "仅 elem.Pointers() 校验 Align_；查 Straddles", "row": 0, "col": 1, "tone": "amber", "icon": "clock"},
+    {"id": "arith", "label": "checkptrArithmetic", "sub": "拦截 (0, 4096) 非法低址并比对 originals 基址", "row": 1, "col": 0, "tone": "purple", "icon": "clock"},
+    {"id": "base", "label": "checkptrBase 归属", "sub": "栈返回伪址 1；堆走 findObject；data/bss 返回段基", "row": 1, "col": 1, "tone": "teal", "icon": "server"},
+    {"id": "pass", "label": "放行执行", "sub": "p==nil、基址一致或外部非 Go 内存 (base==0)", "row": 0, "col": 2, "tone": "green", "icon": "crown"},
+    {"id": "throw", "label": "fatal throw", "sub": "misaligned / straddles / invalid allocation", "row": 1, "col": 2, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "entry", "to": "align", "label": "(*T)(p) / Slice / String", "tone": "amber", "curve": -16},
+    {"from": "entry", "to": "arith", "label": "uintptr->Pointer / Add", "tone": "purple", "curve": 16},
+    {"from": "align", "to": "base", "label": "比对 ptr 与 end 基址", "tone": "teal", "curve": -18},
+    {"from": "arith", "to": "base", "label": "查新址与原指针基址", "tone": "teal", "curve": 14},
+    {"from": "base", "to": "pass", "label": "同对象或非 Go 内存", "tone": "green", "curve": -20},
+    {"from": "base", "to": "throw", "label": "跨对象 / 错位 / 0<p<4096", "tone": "red", "curve": 18}
+  ],
+  "guards_title": "边界与豁免（runtime/checkptr.go & cmd/compile/internal/base/debug.go）",
+  "guards": [
+    "Go 1.14 (#37298) 后仅对含指针目标类型检查对齐；无指针字节流强转只拦跨分配对象",
+    "checkptr=1 下同栈不同变量共用伪址 1；需逐变量隔离时用 -gcflags=all=-d=checkptr=2 强制上堆"
+  ],
+  "note": "来源：Go 1.26.1 src/runtime/checkptr.go、src/runtime/unsafe.go 与 src/runtime/malloc.go (minLegalPointer=4096)。"
+}

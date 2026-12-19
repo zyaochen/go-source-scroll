@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "Go 1.24、Green Tea 与分代 GC 四维对照",
+  "subtitle": "Green Tea 在保住零常驻写屏障与非压缩语义的前提下，向缓存局部性与 SIMD 要吞吐",
+  "badge": "硬核对照",
+  "width": 1240,
+  "name_col_width": 200,
+  "name_col_title": "GC 路线",
+  "columns": ["标记工作单元", "写屏障代价", "硬件局部性与加速", "适用堆形态与边界"],
+  "rows": [
+    {
+      "name": "Go 1.24 现状 GC",
+      "subtitle": "按对象三色标记",
+      "badge": "基线",
+      "tone": "amber",
+      "cells": [
+        "单对象指针入 LIFO workbuf",
+        "仅标记期开启，非标记期关闭",
+        "跨页随机跳访，超 35% 周期等内存",
+        "适应各类堆，多核带宽与锁扩展吃紧"
+      ]
+    },
+    {
+      "name": "Go 1.26 Green Tea",
+      "subtitle": "按 8 KiB Span 标记",
+      "badge": "默认启用",
+      "tone": "blue",
+      "cells": [
+        "16–512 B 小对象按 Span 入 FIFO",
+        "非标记期关闭混合屏障，零常驻税",
+        "页内顺序扫 + AVX-512 再省 ~10%",
+        "稠密堆省 10%–40%；稀疏走单对象"
+      ]
+    },
+    {
+      "name": "ROC / 非搬移分代",
+      "subtitle": "Go 2016–2018 实验",
+      "badge": "已搁置",
+      "tone": "red",
+      "cells": [
+        "分协程私有堆或 Sticky Bits 年轻代",
+        "常驻屏障（~5% 税；ROC 慢 30%–50%）",
+        "卡表与传递发布引发随机缓存失效",
+        "仅 GC 占总 CPU 超 25.0% 才打平"
+      ]
+    },
+    {
+      "name": "JVM G1 分代压缩",
+      "subtitle": "对照参照系",
+      "badge": "异构路线",
+      "tone": "slate",
+      "cells": [
+        "按 Region 分代，年轻代复制压缩",
+        "常驻卡表与记忆集，靠 JIT 摊平",
+        "复制压缩带局部性，但搬移重",
+        "面向全引用语言，与 Go 内部指针冲突"
+      ]
+    }
+  ],
+  "note": "来源：go.dev/blog/greenteagc、go.dev/blog/ismmkeynote、go.dev/doc/go1.26 与 calc/18.py"
+}

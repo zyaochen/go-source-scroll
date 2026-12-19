@@ -1,0 +1,73 @@
+{
+  "type": "log_tape",
+  "title": "四类栈分工明确：仅用户栈可搬迁扩容",
+  "subtitle": "对照用户 G 栈、m.g0 系统栈、m.gsignal 信号栈与 cgo 外部线程栈的尺寸、来源与硬边界",
+  "badge": "特殊栈对照",
+  "panels": [
+    {
+      "label": "(a) Go 运行时托管栈：用户 G 栈动态扩缩；g0 与 gsignal 固定不可扩，触底直接 fatal",
+      "replicas": [
+        {
+          "label": "User G",
+          "role": "2 KiB..512 MiB",
+          "icon": "bolt",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "mcache/mheap", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "可翻倍拷贝", "state": "committed"},
+            {"idx": 3, "term": 1, "cmd": "GC 扫描缩容", "state": "committed"},
+            {"idx": 4, "term": 0, "cmd": "stackguard1=~0", "state": "uncommitted"}
+          ]
+        },
+        {
+          "label": "m.g0",
+          "role": "16 KiB / OS 栈",
+          "icon": "crown",
+          "tone": "purple",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 2, "cmd": "调度/GC/扩栈", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "禁 morestack", "state": "conflict"},
+            {"idx": 3, "term": 2, "cmd": "无 GC 扫描", "state": "uncommitted"},
+            {"idx": 4, "term": 2, "cmd": "badmorestackg0", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "非 cgo Linux 上 g0 默认 16 KiB（-race 翻倍 32 KiB）；启用 cgo 或 Darwin 时直接复用 pthread 系统栈"
+    },
+    {
+      "label": "(b) 信号与外部调用栈：gsignal 承接异步信号，cgo 经 asmcgocall 切回 OS 线程栈执行 C 代码",
+      "replicas": [
+        {
+          "label": "m.gsignal",
+          "role": "Linux 32 KiB",
+          "icon": "clock",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 3, "cmd": "sigaltstack", "state": "committed"},
+            {"idx": 2, "term": 3, "cmd": "接异步抢占信号", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "禁扩栈禁分配", "state": "conflict"},
+            {"idx": 4, "term": 3, "cmd": "badmorestackgsig", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "cgo C Stack",
+          "role": "典型 8 MiB",
+          "icon": "server",
+          "tone": "teal",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 4, "cmd": "asmcgocall 切栈", "state": "committed"},
+            {"idx": 2, "term": 4, "cmd": "复用 g0/pthread", "state": "committed"},
+            {"idx": 3, "term": 4, "cmd": "不走 Go 扩栈", "state": "uncommitted"},
+            {"idx": 4, "term": 4, "cmd": "超限直发 SIGSEGV", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "若 C 代码改写 sigaltstack 或自切协程栈（如 Fiber）后回调 Go，会触发 non-Go code disabled sigaltstack 或 badmorestackg0"
+    }
+  ],
+  "note": "来源：runtime/proc.go、runtime/os_linux.go、runtime/signal_unix.go、runtime/cgocall.go@go1.26"
+}

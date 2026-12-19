@@ -1,0 +1,41 @@
+{
+  "type": "evolution_chain",
+  "title": "三起公开事故暴露锁竞争、懒归还与零页提交盲区",
+  "subtitle": "从 Go 1.12 到 Go 1.24，三次线上异常分别击中了分配器的锁粒度、OS 归还语义与清零快路径",
+  "badge": "事故因果链",
+  "cols": 3,
+  "steps": [
+    {
+      "era": "2019 · Go 1.12",
+      "title": "Kubernetes #75833 mheap.lock 锁坍塌",
+      "problem": "升级 Go 1.12 后 Kubemark-5000 API 延迟恶化，92% 分配进前 50 档且临界区均耗 4.0 us",
+      "breakthrough": "Go 1.14 落地 Proposal #35112：5 层 Radix Tree + 每 P 512 KiB pageCache",
+      "new_pain": "高核数下 mcentral 互斥锁浮出，随后由 Go 1.15 无锁 spanSet 化解",
+      "tone": "red"
+    },
+    {
+      "era": "2019–2020 · Go 1.12–1.15",
+      "title": "Linux MADV_FREE 致容器 RSS 虚高",
+      "problem": "Go 1.12 改用 MADV_FREE 懒归还，监控与容器编排看到 RSS 居高不下",
+      "breakthrough": "Go 1.16（#42330）配合异步 scavenger 默认改回 MADV_DONTNEED 即时归还",
+      "new_pain": "重新触碰已归还页会触发额外缺页与清零，靠保留目标与首适应缓解",
+      "tone": "amber"
+    },
+    {
+      "era": "2025 · Go 1.24",
+      "title": "Datadog 跨数百 Pod RSS 涨约 20%",
+      "problem": "运行时指标与 pprof 活堆不变，但 /proc/smaps 显示 Go 堆额外提交物理页（约 300 MiB）",
+      "breakthrough": "bisect 锁定 CL 614257：>32 KiB 含指针大对象误清零 OS 新零页，1.24.6/1.25 修复",
+      "new_pain": "提醒运维不能只看 HeapAlloc，须将 RSS 与 Sys - HeapReleased 交叉对账",
+      "tone": "blue"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "共性规律",
+      "text": "分配器故障很少表现为明显报错，常伪装成无泄漏的 P99 毛刺或 RSS 与 HeapAlloc 脱节——对账 MemStats、smaps 与锁 profile 缺一不可。",
+      "tone": "purple"
+    }
+  ],
+  "note": "来源：kubernetes#75833、golang/go#28479/#42330/#72991 与 Datadog Engineering (2025-07)"
+}

@@ -1,0 +1,65 @@
+{
+  "type": "matrix_diff",
+  "title": "四类 Go Map 实现五维对照：负载、扩容、并发与内存取舍",
+  "subtitle": "把拉链桶、Swiss Table、分片锁与两代 sync.Map 摆在同一坐标系下比较",
+  "badge": "横向对照",
+  "width": 1160,
+  "name_col_width": 190,
+  "name_col_title": "实现路线",
+  "columns": ["探测与负载上限", "扩容与停顿边界", "并发安全与锁粒度", "删除后缩容", "最适配场景"],
+  "rows": [
+    {
+      "name": "Go 1.23 拉链桶",
+      "subtitle": "hmap / bmap",
+      "badge": "历史基准",
+      "tone": "slate",
+      "cells": [
+        "标量扫 8 槽 + 溢出链；上限 81.25%（6.5/8）",
+        "每次写搬 1–2 桶；写稀少时滞留 1.5x 旧桶",
+        "非并发安全；竞态直接 fatal 崩溃",
+        "永不缩容（#20135）",
+        "旧版本存量服务兼容参照"
+      ]
+    },
+    {
+      "name": "Go 1.24+ Swiss Table",
+      "subtitle": "internal/runtime/maps",
+      "badge": "默认内建",
+      "tone": "blue",
+      "cells": [
+        "SIMD/SWAR 并行探 8 槽；上限 87.5%（7/8）",
+        "单表上限 1024 槽独立裂变，无旧桶滞留",
+        "非并发安全；writing 异或位检测 fatal",
+        "仍不缩容；1.25 补墓碑清理",
+        "绝大多数单协程或外层加锁的业务 Map"
+      ]
+    },
+    {
+      "name": "分片 Map（N 桶+锁）",
+      "subtitle": "16–256 片 + RWMutex",
+      "badge": "高并发强类型",
+      "tone": "green",
+      "cells": [
+        "底层复用 Swiss Table，零 any 装箱分配",
+        "单片独立扩容，可按片轮换重建控内存",
+        "写锁拆至 N 分片，热点键冲突降至 1/N",
+        "可周期重建单片释放峰值内存",
+        "高并发读写均衡、延迟敏感且键型固定"
+      ]
+    },
+    {
+      "name": "sync.Map (1.23→1.24)",
+      "subtitle": "双表 -> HashTrieMap",
+      "badge": "并发标准库",
+      "tone": "teal",
+      "cells": [
+        "1.23 双表；1.24 16 叉树（10 万键约 5 层）",
+        "1.23 写复制 O(N)；1.24 按需扩节点无预热",
+        "读全无锁；1.24 写仅锁父节点（~N/16 锁）",
+        "1.24 删空子树自动回收内存",
+        "读多写少、不相交键并发写、键集动态"
+      ]
+    }
+  ],
+  "note": "来源：runtime/map.go@go1.23.0、internal/runtime/maps@go1.26、internal/sync/hashtriemap.go@go1.26"
+}

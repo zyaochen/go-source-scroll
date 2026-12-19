@@ -1,0 +1,33 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "panic 传播边界：跨协程无兜底即全进程退出",
+  "subtitle": "每个 goroutine 独占 g._defer 与 g._panic 链；三方库异步派生子协程一旦 panic，父协程 recover 完全失灵",
+  "badge": "隔离拓扑",
+  "body_height": 490,
+  "nodes": [
+    {"id": "g1", "label": "父协程 G1", "tag": "已配 defer recover", "angle": -118, "tone": "green", "icon": "crown"},
+    {"id": "g1d", "label": "G1._defer 链", "tag": "仅护 G1 栈帧", "angle": -35, "tone": "green", "icon": "server"},
+    {"id": "g2", "label": "子协程 G2", "tag": "sub.Receive 派生", "angle": 42, "tone": "amber", "icon": "bolt"},
+    {"id": "g2p", "label": "G2._panic 链", "tag": "无 recover 兜底", "angle": 122, "tone": "red", "icon": "crash"},
+    {"id": "proc", "label": "整个 Go 进程", "tag": "freezetheworld+exit(2)", "angle": 195, "tone": "red", "icon": "crash"}
+  ],
+  "groups": [
+    {"label": "G1 私有恢复域（可捕获）", "members": ["g1", "g1d"], "tone": "green"},
+    {"label": "G2 失控致命路径（跨协程穿透）", "members": ["g2", "g2p", "proc"], "tone": "red"}
+  ],
+  "edges": [
+    {"from": "g1", "to": "g2", "label": "go callback()", "tone": "amber", "curve": -18},
+    {"from": "g2", "to": "g2p", "label": "nil 解引用 panic", "tone": "red", "curve": 24},
+    {"from": "g2p", "to": "proc", "label": "fatalpanic 杀全进程", "tone": "red", "curve": 22},
+    {"from": "g2p", "to": "g1d", "label": "永不跨协程回溯", "tone": "slate", "dashed": true, "curve": 22}
+  ],
+  "side_notes": [
+    {
+      "title": "incident.io 教训",
+      "text": "2022-11-18 毒丸消息在 Pub/Sub 子协程 G2 内崩溃，穿透父协程 recover 导致 32 分钟内宕机 13 分钟（40.6%），~300 协程栈刷爆日志。",
+      "tone": "red"
+    }
+  ],
+  "note": "来源：runtime/runtime2.go@go1.26、incident.io 2022-11-30 公开复盘"
+}

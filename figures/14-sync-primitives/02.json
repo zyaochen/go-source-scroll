@@ -1,0 +1,73 @@
+{
+  "type": "log_tape",
+  "title": "Mutex 单字 state 压入三标志与 29 位计数",
+  "subtitle": "internal/sync/mutex.go 用一个 32 位 int32 原子字协调快路径 CAS、自旋防惊群与饥饿交接",
+  "badge": "位图剖面",
+  "panels": [
+    {
+      "label": "(a) 正常模式：快路径 CAS 置 Locked，自旋置 Woken 防 Unlock 误唤醒",
+      "replicas": [
+        {
+          "label": "state 位段",
+          "role": "int32 (32 bit)",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "bit0 Locked=1", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "bit1 Woken=1", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "bit2 Starve=0", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": "bits[3:31] W=2", "state": "uncommitted"}
+          ]
+        },
+        {
+          "label": "语义说明",
+          "role": "Normal Mode",
+          "icon": "clock",
+          "tone": "teal",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "1<<0 持锁位", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "1<<1 已有醒者", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "1<<2 未饥饿", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": ">>3 29位计数", "state": "uncommitted"}
+          ]
+        }
+      ],
+      "callout": "无竞争时 CAS(0 -> 1) 单指令成锁；Woken=1 时 Unlock 跳过 Semrelease，避免多唤协程空转"
+    },
+    {
+      "label": "(b) 饥饿交接瞬间：Unlock 清 Locked 但留 Starving=1，新来者不得抢锁",
+      "replicas": [
+        {
+          "label": "Unlock 后",
+          "role": "Handoff 窗口",
+          "icon": "crown",
+          "tone": "amber",
+          "commit_idx": 3,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "bit0 Locked=0", "state": "conflict"},
+            {"idx": 2, "term": 1, "cmd": "bit1 Woken=0", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "bit2 Starve=1", "state": "conflict"},
+            {"idx": 4, "term": 3, "cmd": "bits[3:31] W=2", "state": "uncommitted"}
+          ]
+        },
+        {
+          "label": "队首醒来",
+          "role": "AddInt32 修正",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 0, "cmd": "bit0 Locked=1", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "bit1 Woken=0", "state": "committed"},
+            {"idx": 3, "term": 2, "cmd": "bit2 Starve=0/1", "state": "committed"},
+            {"idx": 4, "term": 3, "cmd": "bits[3:31] W=1", "state": "committed"}
+          ]
+        }
+      ],
+      "callout": "Starving=1 时新来者直接排入队尾；队首醒来用单次 AddInt32 置 Locked、减 Waiter，末位或等待<1.0ms 即退饥饿"
+    }
+  ],
+  "note": "来源：internal/sync/mutex.go@go1.26（waiters 占 29 位，有符号上限 268,435,455）"
+}

@@ -1,0 +1,31 @@
+{
+  "type": "spacetime",
+  "title": "工作窃取四轮互素扫描，末轮避让 3 µs 才碰 runnext",
+  "subtitle": "空 P 按互素步长随机枚举远端队列，跳过空闲 P 掩码，从受害者头部偷走 ceil(q/2) 个 G",
+  "badge": "窃取时序",
+  "width": 1120,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "p0", "label": "P0 (M0 自旋)", "role": "本地队列已空", "tone": "blue", "icon": "bolt"},
+    {"id": "grq", "label": "Global / Netpoll", "role": "全局池与网络轮询", "tone": "amber", "icon": "clock"},
+    {"id": "p2", "label": "P2 (空闲)", "role": "idlepMask=1 跳过", "tone": "slate", "icon": "zzz"},
+    {"id": "p1", "label": "P1 (繁忙)", "role": "runq=5 + runnext", "tone": "green", "icon": "server"}
+  ],
+  "events": [
+    {"node": "p0", "t": 0.8, "kind": "dot", "label": "runqget=nil", "tone": "blue"},
+    {"node": "p0", "t": 3.4, "kind": "dot", "label": "2*nmspin<busyP", "tone": "purple"},
+    {"node": "p0", "t": 7.6, "t2": 8.6, "kind": "gc_pause", "label": "第4轮让3µs", "pos": "above", "tone": "amber"},
+    {"node": "p0", "t": 9.5, "kind": "dot", "label": "resetspinning", "tone": "green"}
+  ],
+  "messages": [
+    {"from": "p0", "to": "grq", "t1": 1.3, "t2": 2.4, "label": "查全局队列 & 非阻塞 netpoll", "tone": "amber"},
+    {"from": "p0", "to": "p2", "t1": 4.0, "t2": 4.8, "label": "idlepMask 命中跳过", "tone": "slate", "dashed": true},
+    {"from": "p0", "to": "p1", "t1": 5.2, "t2": 6.4, "label": "第1-3轮 runqgrab(5->偷3留2)", "mono": true, "tone": "green"},
+    {"from": "p1", "to": "p0", "t1": 6.5, "t2": 7.2, "label": "1 个直跑 + 2 个入 P0.runq", "tone": "blue"},
+    {"from": "p0", "to": "p1", "t1": 8.6, "t2": 9.3, "label": "若无 runq 才 CAS 偷 runnext", "mono": true, "tone": "purple", "dashed": true}
+  ],
+  "callouts": [
+    {"node": "p1", "t": 5.8, "text": "GOMAXPROCS=N 时每轮最多扫 N-1 个远端队列，4 轮最坏扫 4*(N-1) 次；无活则降 nmspinning 再复查后休眠。", "side": "bottom", "tone": "blue"}
+  ],
+  "note": "来源：runtime/proc.go@go1.25（findRunnable、stealWork、runqgrab）与 calc/11.py"
+}

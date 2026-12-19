@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "先纯 Go 再代码生成，最后才评估 unsafe 与 cgo",
+  "subtitle": "把绕开类型安全、切换 OS 线程栈与破坏交叉编译的代价显式前置到选型阶段",
+  "badge": "选型决策",
+  "width": 1280,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "是否需复用大型 C/C++ 库（如 RocksDB）？"},
+    {"id": "q2", "kind": "question", "label": "痛点是样板/反射，还是热路径零拷贝？"},
+    {"id": "q3", "kind": "question", "label": "单次 C 工作量是否远超几十 ns 且并发可控？"},
+    {"id": "o_gen", "kind": "recommend", "label": "纯 Go + go:generate / go tool", "detail": "编译期生成静态代码（如 stringer 39 B 零分配），保留交叉编译与全套工具链", "tone": "green"},
+    {"id": "o_unsafe", "kind": "recommend", "label": "受控 unsafe 新 API + CI checkptr", "detail": "仅用 unsafe.Slice/String/Add，CI 跑 -race (-d=checkptr=1) 与 -d=checkptr=2 审计", "tone": "blue"},
+    {"id": "o_cgo", "kind": "recommend", "label": "批处理 cgo + noescape/nocallback + 限流池", "detail": "按 32–128 项合批摊薄调用，配 runtime.Pinner/cgo.Handle 与有界工作池防线程爆炸", "tone": "amber"},
+    {"id": "o_rpc", "kind": "recommend", "label": "独立进程 RPC / gRPC / Wasm", "detail": "隔离 C 崩溃、隐藏内存泄漏与 ABI 耦合，避开 Go plugin 不可卸载陷阱", "tone": "teal"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：热路径逐条调 cgo 或手写 SliceHeader", "detail": "1M QPS 逐包调 cgo 吃掉 21.82–171 mCore 并产生逃逸；阻塞调用撑爆 8 MiB 线程栈", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "否（纯 Go 可解）", "tone": "green"},
+    {"from": "q1", "to": "q3", "label": "是（需调 C/C++）", "tone": "amber"},
+    {"from": "q2", "to": "o_gen", "label": "枚举/序列化/样板", "tone": "green"},
+    {"from": "q2", "to": "o_unsafe", "label": "经剖析证实需零拷贝", "tone": "blue"},
+    {"from": "q3", "to": "o_cgo", "label": "重计算/可合批/低阻塞", "tone": "amber"},
+    {"from": "q3", "to": "o_rpc", "label": "高并发阻塞/需隔离扩展", "tone": "teal"},
+    {"from": "o_cgo", "to": "warn", "label": "红线警示", "tone": "red"}
+  ],
+  "note": "来源：Go 1.26.1 实测基准（calc/04.py）、src/plugin/plugin.go 与 cmd/cgo 官方文档。"
+}

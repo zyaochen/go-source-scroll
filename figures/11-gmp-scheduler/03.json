@@ -1,0 +1,32 @@
+{
+  "type": "state_machine",
+  "title": "goroutine 状态机以 atomicstatus 锁住栈所有权",
+  "subtitle": "Go 1.25 中 G 的核心状态切换全走 CAS；最高位 _Gscan (0x1000) 用于 GC 扫描栈时互斥",
+  "badge": "状态机",
+  "row_height": 200,
+  "states": [
+    {"id": "idle", "label": "_Gidle (0)", "sub": "刚分配未初始化", "row": 0, "col": 0, "tone": "slate", "icon": "clock"},
+    {"id": "runnable", "label": "_Grunnable (1)", "sub": "在本地或全局队列候场", "row": 0, "col": 1, "tone": "amber", "icon": "server"},
+    {"id": "syscall", "label": "_Gsyscall (3)", "sub": "陷入系统调用，占 M 不占 P", "row": 0, "col": 2, "tone": "purple", "icon": "server"},
+    {"id": "waiting", "label": "_Gwaiting (4)", "sub": "阻塞于 chan/mutex/netpoll", "row": 1, "col": 0, "tone": "teal", "icon": "zzz"},
+    {"id": "running", "label": "_Grunning (2)", "sub": "绑定 M+P 执行用户代码", "row": 1, "col": 1, "tone": "blue", "icon": "bolt"},
+    {"id": "dead", "label": "_Gdead (6)", "sub": "退出复用，归入 gFree 链表", "row": 1, "col": 2, "tone": "green", "icon": "crown"}
+  ],
+  "transitions": [
+    {"from": "idle", "to": "runnable", "label": "newproc 初始化", "tone": "amber", "curve": -16},
+    {"from": "runnable", "to": "running", "label": "execute 切栈", "tone": "blue", "curve": -28},
+    {"from": "running", "to": "runnable", "label": "Gosched/抢占", "tone": "amber", "curve": -28},
+    {"from": "running", "to": "waiting", "label": "gopark 挂起", "tone": "teal", "curve": 18},
+    {"from": "waiting", "to": "runnable", "label": "goready 唤醒", "tone": "green", "curve": -18},
+    {"from": "running", "to": "syscall", "label": "entersyscall", "tone": "purple", "curve": -22},
+    {"from": "syscall", "to": "running", "label": "exitsyscallfast", "tone": "blue", "curve": -22},
+    {"from": "syscall", "to": "runnable", "label": "慢退入全局队列", "tone": "amber", "style": "dashed", "curve": -18},
+    {"from": "running", "to": "dead", "label": "goexit0 回收", "tone": "green", "curve": 16}
+  ],
+  "guards_title": "栈所有权与复合状态护栏（runtime/runtime2.go@go1.25）",
+  "guards": [
+    "额外瞬态：_Gcopystack (8) 负责连续栈搬迁；_Gpreempted (9) 负责 suspendG 挂起（详见 GS-12/19）",
+    "_Gscan 位掩码 (0x1000)：与上述状态按位或（如 _Gscanwaiting = 0x1004），阻止调度器在 GC 扫栈期间搬运或运行该 G"
+  ],
+  "note": "来源：runtime/runtime2.go@go1.25（_Gidle 至 _Gpreempted 与 _Gscan 常量）"
+}

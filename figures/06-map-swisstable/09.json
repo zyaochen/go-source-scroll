@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "生产 Map 选型三问：先定并发与读写比，再防内存滞留",
+  "subtitle": "对照四起线上典型故障，在单锁、分片、HashTrieMap 与周期重建之间落子",
+  "badge": "选型决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "是否存在多协程并发读写同一个 Map？"},
+    {"id": "o_plain", "kind": "recommend", "label": "内建 Swiss Table + make 预估容量", "detail": "单协程独占或只读初始化后冻结；高换手大 Map 需定期重建控 RSS", "tone": "blue"},
+    {"id": "q2", "kind": "question", "label": "写操作占比高且对 any 装箱 GC 敏感？"},
+    {"id": "o_shard", "kind": "recommend", "label": "强类型分片 Map（32–64 片 + RWMutex）", "detail": "零接口装箱，锁粒度拆散，且支持按片重建规避 #20135 永不缩容", "tone": "green"},
+    {"id": "q3", "kind": "question", "label": "是否读远多于写，或并发写集中在互不相交的键？"},
+    {"id": "o_sync", "kind": "recommend", "label": "Go 1.24+ sync.Map（HashTrieMap）", "detail": "无预热期、细粒度子树锁且删空自动缩容；低版本先评估写复制延迟", "tone": "teal"},
+    {"id": "o_rw", "kind": "recommend", "label": "内建 Map + sync.RWMutex / Mutex", "detail": "键数少、临界区短或需联合多字段维护事务不变式时最简洁", "tone": "amber"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：高换手集群缓存只靠 delete() 清理大值内联 Map", "detail": "100 万条 [128]byte 删空仍滞留 149–293 MiB；无锁并发写会直接 fatal 崩溃", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_plain", "label": "否（单协程/只读）", "tone": "blue"},
+    {"from": "q1", "to": "q2", "label": "是（多协程并发）", "tone": "teal"},
+    {"from": "q2", "to": "o_shard", "label": "是（高写+强类型）", "tone": "green"},
+    {"from": "q2", "to": "q3", "label": "否（可接受 any）", "tone": "teal"},
+    {"from": "q3", "to": "o_sync", "label": "是（多核读/不相交写）", "tone": "teal"},
+    {"from": "q3", "to": "o_rw", "label": "否（小表/需复合锁）", "tone": "amber"},
+    {"from": "o_plain", "to": "warn", "label": "误用警示", "tone": "red"}
+  ],
+  "note": "来源：sync/map.go@go1.26、golang/go#20135/#68019/#70683 与 calc/06.py"
+}

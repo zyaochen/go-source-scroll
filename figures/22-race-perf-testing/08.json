@@ -1,0 +1,30 @@
+{
+  "type": "spacetime",
+  "title": "synctest 泡泡在全员持久阻塞时瞬间推进虚拟时钟",
+  "subtitle": "泡泡初始时间为 2000-01-01 00:00:00 UTC；running==0 且 active==0 时直接跳到下个定时器触发点",
+  "badge": "泡泡时序",
+  "width": 1100,
+  "lane_height": 96,
+  "nodes": [
+    {"id": "root", "label": "Bubble Root G", "role": "synctest.Test", "tone": "blue", "icon": "crown"},
+    {"id": "g1", "label": "Worker G1", "role": "泡泡内子协程", "tone": "green", "icon": "server"},
+    {"id": "clk", "label": "synctestBubble", "role": "虚拟时钟/计数器", "tone": "purple", "icon": "clock"},
+    {"id": "ext", "label": "外部 I/O / 宿主机", "role": "非持久阻塞边界", "tone": "red", "icon": "crash"}
+  ],
+  "events": [
+    {"node": "clk", "t": 1.0, "kind": "dot", "label": "now = 2000-01-01T00:00:00Z", "tone": "purple"},
+    {"node": "clk", "t": 4.2, "kind": "gc_pause", "label": "running=0 -> 跳 +1.0 s", "pos": "above", "tone": "green"},
+    {"node": "clk", "t": 7.6, "kind": "gc_pause", "label": "running=0 -> 跳 +2.0 s", "pos": "above", "tone": "green"},
+    {"node": "ext", "t": 9.2, "kind": "crash", "label": "真实 socket 阻塞不推进时钟", "tone": "red"}
+  ],
+  "messages": [
+    {"from": "root", "to": "g1", "t1": 1.5, "t2": 2.4, "label": "go func(){ time.Sleep(1s) }", "mono": true, "tone": "blue"},
+    {"from": "root", "to": "clk", "t1": 2.8, "t2": 3.8, "label": "time.Sleep(2s) 持久阻塞", "mono": true, "tone": "purple"},
+    {"from": "clk", "to": "g1", "t1": 5.0, "t2": 6.0, "label": "t=+1s 唤醒 G1 执行完毕", "tone": "green"},
+    {"from": "clk", "to": "root", "t1": 8.0, "t2": 8.9, "label": "t=+2s 唤醒 Root (实耗 <1 ms)", "tone": "blue"}
+  ],
+  "callouts": [
+    {"node": "clk", "t": 5.8, "text": "30.5 s KeepAlive 测试在泡泡里实耗约 0.8 ms（快 38,125×），且零时序抖动。", "side": "bottom", "tone": "green"}
+  ],
+  "note": "来源：src/runtime/synctest.go@go1.26、go.dev/blog/testing-time、calc/22.py 输出"
+}

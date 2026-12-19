@@ -1,0 +1,39 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "逃逸分析卡在内联与降级之间，按调用图自底向上",
+  "subtitle": "cmd/compile/internal/gc/main.go 串行中端：先展开热点内联与循环变量，再按 SCC 批算逃逸并交棒 slice/walk",
+  "badge": "编译管线位置",
+  "width": 1140,
+  "body_height": 470,
+  "nodes": [
+    {"id": "inl", "label": "交错内联/去虚拟化", "tag": "PGO 2000 预算", "angle": -150, "tone": "blue", "icon": "bolt"},
+    {"id": "loop", "label": "loopvar 捕获改写", "tag": "Go 1.22 循环变量", "angle": -90, "tone": "teal", "icon": "server"},
+    {"id": "esc", "label": "escape.Funcs", "tag": "SCC 自底向上", "angle": -25, "tone": "purple", "icon": "crown"},
+    {"id": "slc", "label": "slice.Funcs", "tag": "Go 1.26 move2heap", "angle": 40, "tone": "green", "icon": "bolt"},
+    {"id": "walk", "label": "walk + SSA 后端", "tag": "栈缓冲 / makeslice", "angle": 125, "tone": "amber", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "逃逸前置准备（先暴露真实数据流）", "members": ["inl", "loop"], "tone": "blue"},
+    {"label": "分配决策核心（栈 vs 堆定型）", "members": ["esc", "slc"], "tone": "purple"}
+  ],
+  "edges": [
+    {"from": "inl", "to": "loop", "label": "消除跨函数盲区", "tone": "blue", "curve": 12},
+    {"from": "loop", "to": "esc", "label": "确定每轮变量寿命", "tone": "teal", "curve": 12},
+    {"from": "esc", "to": "slc", "label": "标记 EscHeap / EscNone", "tone": "purple", "curve": 14},
+    {"from": "slc", "to": "walk", "label": "插入 move2heap / 32 B 栈帧", "tone": "green", "curve": 14}
+  ],
+  "side_notes": [
+    {
+      "title": "自底向上 SCC 批处理",
+      "text": "ir.VisitFuncsBottomUp 先分析被调函数并生成 8 字节 leaks 摘要写入导出数据，再分析调用方；互递归函数打包进同一 Batch 联合建图。",
+      "tone": "purple"
+    },
+    {
+      "title": "为何排在内联之后",
+      "text": "接口调用若先被去虚拟化并内联，接收者不再走未知动态派发，escape.Funcs 即可证明其不逃逸而留在栈上。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：cmd/compile/internal/gc/main.go@go1.26.1 与 escape/escape.go。"
+}

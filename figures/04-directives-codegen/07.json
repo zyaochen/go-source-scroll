@@ -1,0 +1,54 @@
+{
+  "type": "evolution_chain",
+  "title": "plugin 从 Go 1.8 落地到转向 RPC 演进",
+  "subtitle": "进程内 dlopen 共享数据结构带来严苛 ABI 耦合，官方转而在包注释挂出八条警示",
+  "badge": "演进链",
+  "cols": 3,
+  "width": 1160,
+  "steps": [
+    {
+      "era": "Go 1.8–1.10",
+      "title": "dlopen 动态加载落地",
+      "problem": "静态单文件难以按配置热装扩展模块",
+      "breakthrough": "1.8 Linux、1.10 macOS 支持 -buildmode=plugin 与 dlopen",
+      "new_pain": "强依赖 cgo、不支持 Windows、加载后永不可卸载关闭",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.15–1.25",
+      "title": "pkghash 锁死与 -race 失明",
+      "problem": "宿主与插件共享 runtime 与依赖包引发跨模块冲突",
+      "breakthrough": "补齐 FreeBSD (1.15) 与 riscv64 (1.25)，runtime 校验 pkghash",
+      "new_pain": "版本号/编译参数/模块路径差一位即报 different version；-race 失明 (#24245)",
+      "tone": "red"
+    },
+    {
+      "era": "Go 1.26 现状",
+      "title": "未正式废弃但强烈劝退",
+      "problem": "宿主与插件实操中只能由同一系统同批构建",
+      "breakthrough": "plugin.go 八条 Warnings 明确建议改用静态代码生成或 IPC/RPC",
+      "new_pain": "真正需独立演进的插件架构已全面转向进程外协议",
+      "tone": "amber"
+    }
+  ],
+  "branches": [
+    {
+      "title": "进程外 RPC（hashicorp/go-plugin）",
+      "detail": "子进程 + gRPC/net/rpc，支持崩溃隔离、跨语言与独立升级（Terraform/Vault 采用）",
+      "tone": "green"
+    },
+    {
+      "title": "静态代码生成 / Wasm 沙箱",
+      "detail": "同仓插件用 blank-import 生成单二进制；不可信扩展跑 Wasm 隔离内存",
+      "tone": "blue"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "源码证据",
+      "text": "runtime/plugin.go 逐项比对 pkghash.linktimehash 与 *pkghash.runtimehash；未标 Deprecated 但受 Go 1 兼容约束留存。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Go 1.8/1.10/1.15/1.25 Release Notes、src/plugin/plugin.go、src/runtime/plugin.go 与 golang/go#24245/#31354。"
+}

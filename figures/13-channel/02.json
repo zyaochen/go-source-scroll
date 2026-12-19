@@ -1,0 +1,73 @@
+{
+  "type": "log_tape",
+  "title": "Go 1.26 hchan 占 112 B 跨两条缓存行",
+  "subtitle": "相比 Go 1.14 的 96 B 新增 timer 与 bubble 指针，无指针元素可与 buf 一次连续分配",
+  "badge": "内存剖面",
+  "panels": [
+    {
+      "label": "(a) 64 位 hchan 结构体字段布局（0–111 B，跨 2 条 64 B 缓存行）",
+      "replicas": [
+        {
+          "label": "Line 0",
+          "role": "0–63 B 环形索引",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 6,
+          "entries": [
+            {"idx": 0, "term": 8, "cmd": "qcount", "state": "committed"},
+            {"idx": 8, "term": 8, "cmd": "dataqsiz", "state": "committed"},
+            {"idx": 16, "term": 8, "cmd": "buf*", "state": "committed"},
+            {"idx": 24, "term": 8, "cmd": "esz+cl", "state": "committed"},
+            {"idx": 32, "term": 16, "cmd": "tmr+typ", "state": "committed"},
+            {"idx": 48, "term": 16, "cmd": "snd/rcv", "state": "committed"}
+          ]
+        },
+        {
+          "label": "Line 1",
+          "role": "64–111 B 队列与锁",
+          "icon": "crown",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 64, "term": 16, "cmd": "recvq", "state": "committed"},
+            {"idx": 80, "term": 16, "cmd": "sendq", "state": "committed"},
+            {"idx": 96, "term": 8, "cmd": "bubble*", "state": "committed"},
+            {"idx": 104, "term": 8, "cmd": "lock", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "lock 位于偏移 104 B，高频并发收发会使整条缓存行在多核间反复失效"
+    },
+    {
+      "label": "(b) makechan 三分支分配对比（以容量 64 为例）",
+      "replicas": [
+        {
+          "label": "chan int",
+          "role": "无指针 1 次分配",
+          "icon": "server",
+          "tone": "green",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 0, "term": 112, "cmd": "hchan", "state": "committed"},
+            {"idx": 1, "term": 128, "cmd": "buf[0..15]", "state": "committed"},
+            {"idx": 2, "term": 256, "cmd": "buf[16..47]", "state": "committed"},
+            {"idx": 3, "term": 128, "cmd": "buf[48..63]", "state": "committed"}
+          ]
+        },
+        {
+          "label": "chan *int",
+          "role": "含指针 2 次分配",
+          "icon": "server",
+          "tone": "purple",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 0, "term": 112, "cmd": "hchan", "state": "committed"},
+            {"idx": 1, "term": 512, "cmd": "独立 buf*", "state": "pending"}
+          ]
+        }
+      ],
+      "callout": "chan int(64) 单次连续占 624 B 且跳过 GC 扫描；chan *int(64) 分两次共 624 B 需 GC 追踪"
+    }
+  ],
+  "note": "来源：runtime/chan.go@go1.26.1 与 calc/13.py 输出"
+}

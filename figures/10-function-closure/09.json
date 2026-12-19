@@ -1,0 +1,23 @@
+{
+  "type": "decision_tree",
+  "title": "回调与多态选型三问：在函数值、方法表达式与接口间取舍",
+  "subtitle": "按调用频次、逃逸生命周期与方法集契约逐层决策，避开热循环隐式堆分配",
+  "badge": "选型决策",
+  "width": 1140,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "回调是否在热循环内高频构造且会逃逸出当前栈帧？"},
+    {"id": "q2", "kind": "question", "label": "需要绑定多个相关行为或运行时动态类型断言吗？"},
+    {"id": "o_expr", "kind": "recommend", "label": "顶层函数 / 方法表达式 + 显式参数传递", "detail": "RODATA 零分配（0 B / 0 alloc），可被 PGO 去虚拟化与内联", "tone": "green"},
+    {"id": "o_iface", "kind": "recommend", "label": "小接口（1–3 个方法）+ 具体指针类型", "detail": "统一方法集契约，Go 1.22+ PGO 交错去虚拟化可展开热点实现", "tone": "blue"},
+    {"id": "o_clo", "kind": "recommend", "label": "启动期预构建并复用的按值闭包 / 指针方法值", "detail": "捕获只读变量 <= 128 B 仅 1 次分配，复用调用开销仅 0.77–1.27 ns", "tone": "teal"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：热路径每请求新建大值方法值或引用闭包", "detail": "10 万 RPS 下每请求 192 B (6 allocs) 即达 18.3 MiB/s 与 60 万 allocs/s", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "o_expr", "label": "是（严控零分配）", "tone": "green"},
+    {"from": "q1", "to": "q2", "label": "否（启动期构造或栈内消费）", "tone": "blue"},
+    {"from": "q2", "to": "o_iface", "label": "是（多方法 / 需断言）", "tone": "blue"},
+    {"from": "q2", "to": "o_clo", "label": "否（单回调带少量状态）", "tone": "teal"},
+    {"from": "o_expr", "to": "warn", "label": "违背后果", "tone": "red"}
+  ],
+  "note": "来源：Go 1.26.1 逃逸/PGO 机制与 calc/10.py 网关算例"
+}

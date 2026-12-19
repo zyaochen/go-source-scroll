@@ -1,0 +1,73 @@
+{
+  "type": "matrix_diff",
+  "title": "容器内三种 GOMAXPROCS 策略在不同配额下的分歧",
+  "subtitle": "对照 16/24 核宿主机与 Linux 100 ms CFS 周期：过大会触发窗口冻结，下取整则会困住小数核",
+  "badge": "策略对照",
+  "width": 1160,
+  "name_col_width": 188,
+  "name_col_title": "容器规格",
+  "columns": ["Go <=1.24 默认 (NumCPU)", "automaxprocs (floor, 最小 1)", "Go 1.25 默认 max(2, ceil(L))", "100 ms CFS 窗口耗尽对比"],
+  "rows": [
+    {
+      "name": "0.5 核 / 8 核宿主",
+      "subtitle": "小配额突发型",
+      "badge": "下限保护",
+      "tone": "amber",
+      "cells": [
+        "P = 8（超配 16×）",
+        "P = 1（单核串行）",
+        "P = 2（保留并发下限）",
+        "旧版 6.2 ms 耗尽冻 93.8 ms；1.25 为 25.0 ms"
+      ]
+    },
+    {
+      "name": "1.94 核 / 16 核宿主",
+      "subtitle": "Grab VPA 场景",
+      "badge": "小数陷阱",
+      "tone": "red",
+      "cells": [
+        "P = 16（超配 8.2×）",
+        "P = 1（丢弃 0.94 核）",
+        "P = 2（吃满 1.94 核）",
+        "automaxprocs 浪费 48.5% 配额并锁死 VPA"
+      ]
+    },
+    {
+      "name": "2.0 核 / 24 核宿主",
+      "subtitle": "Uber LB 场景",
+      "badge": "整数对齐",
+      "tone": "blue",
+      "cells": [
+        "P = 24（超配 12×）",
+        "P = 2（贴合配额）",
+        "P = 2（零额外依赖）",
+        "24 核 8.3 ms 耗尽冻 91.7 ms；P=2 零冻结"
+      ]
+    },
+    {
+      "name": "2.3 核 / 16 核宿主",
+      "subtitle": "小数向上取整",
+      "badge": "允许突发",
+      "tone": "green",
+      "cells": [
+        "P = 16（超配 7.0×）",
+        "P = 2（舍弃 0.3 核）",
+        "P = 3（向上取整）",
+        "1.25 用满 2.3 核配额，满载 76.7 ms 耗尽"
+      ]
+    },
+    {
+      "name": "4.0 核 / 32 核宿主",
+      "subtitle": "在线动态调优",
+      "badge": "秒级感知",
+      "tone": "teal",
+      "cells": [
+        "P = 32（启动写死）",
+        "P = 4（仅启动读取）",
+        "P = 4（每秒动态巡检）",
+        "K8s 原地扩缩容无需重启自动 procresize"
+      ]
+    }
+  ],
+  "note": "来源：runtime/cgroup_linux.go@go1.25、Go 1.25 Release Notes 与 calc/11.py"
+}

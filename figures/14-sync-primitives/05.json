@@ -1,0 +1,27 @@
+{
+  "type": "state_machine",
+  "title": "WaitGroup 64 位状态锁死计数器与等待者并发边界",
+  "subtitle": "sync/waitgroup.go 将 32 位 counter、1 位 bubbleFlag 与 31 位 waiters 打包进单原子字",
+  "badge": "状态机",
+  "row_height": 176,
+  "states": [
+    {"id": "idle", "label": "Zero (v=0, w=0)", "sub": "空闲可复用，Wait() 立即返回", "row": 0, "col": 0, "tone": "green", "icon": "server"},
+    {"id": "counting", "label": "Counting (v>0, w=0)", "sub": "Add(+d)/Go(f) 推高高 32 位 counter", "row": 0, "col": 1, "tone": "blue", "icon": "crown"},
+    {"id": "waiting", "label": "Waiting (v>0, w>0)", "sub": "Wait() CAS 递增低 31 位并挂入 sema", "row": 1, "col": 1, "tone": "amber", "icon": "zzz"},
+    {"id": "panic", "label": "Misuse Panic", "sub": "v<0 或 Wait 未归零前并发 Add/复用", "row": 1, "col": 0, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "idle", "to": "counting", "label": "Add(+d) / wg.Go(f)", "tone": "blue", "curve": -20},
+    {"from": "counting", "to": "idle", "label": "Done() 归零(w==0)", "tone": "green", "curve": -20},
+    {"from": "counting", "to": "waiting", "label": "Wait() CAS w+1", "tone": "amber", "curve": 48},
+    {"from": "waiting", "to": "idle", "label": "末次 Done() 唤醒全部 w", "tone": "green", "curve": -28},
+    {"from": "counting", "to": "panic", "label": "v < 0 (多调 Done)", "tone": "red", "curve": 28},
+    {"from": "waiting", "to": "panic", "label": "并发 Add(+d) / 抢先复用", "tone": "red", "style": "dashed", "curve": 22}
+  ],
+  "guards_title": "WaitGroup 并发守卫与 Go 1.25 改进（sync/waitgroup.go@go1.26）",
+  "guards": [
+    "counter 从 0 起的首次 Add(+d) 需早于 Wait() 执行，否则触发 Add called concurrently with Wait 恐慌",
+    "Go 1.25 新增 wg.Go(f) 先 Add(1) 再起协程，并保留 bit 31 (0x8000_0000) 标记 testing/synctest 泡泡归属"
+  ],
+  "note": "来源：sync/waitgroup.go@go1.26（counter 与 waiters 上限均为 2,147,483,647）"
+}

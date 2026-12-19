@@ -1,0 +1,33 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "go test 协调器把 race、cover、fuzz 与 synctest 串成闭环",
+  "subtitle": "测试二进制按编译期插桩与运行时钩子分层协同，帧指针再向 Linux perf 暴露调用栈",
+  "badge": "工具链拓扑",
+  "body_height": 470,
+  "nodes": [
+    {"id": "gotest", "label": "go test / testing", "tag": "测试协调器", "angle": -90, "tone": "blue", "icon": "crown"},
+    {"id": "race", "label": "TSan v3 (-race)", "tag": "SSA + .syso", "angle": -18, "tone": "red", "icon": "server"},
+    {"id": "cover", "label": "cmd/cover", "tag": "AST 计数器", "angle": 54, "tone": "amber", "icon": "server"},
+    {"id": "fuzz", "label": "internal/fuzz", "tag": "8×Worker mmap", "angle": 126, "tone": "purple", "icon": "server"},
+    {"id": "sync", "label": "synctest + perf", "tag": "泡泡时钟/栈帧", "angle": 198, "tone": "green", "icon": "clock"}
+  ],
+  "groups": [
+    {"label": "编译期插桩层", "members": ["gotest", "race", "cover", "fuzz"], "tone": "blue"},
+    {"label": "运行时观测与隔离层", "members": ["gotest", "race", "sync"], "tone": "green"}
+  ],
+  "edges": [
+    {"from": "gotest", "to": "race", "label": "raceread/write", "tone": "red", "curve": 14},
+    {"from": "race", "to": "cover", "label": "-race 自动切 atomic", "tone": "amber", "curve": 16},
+    {"from": "gotest", "to": "fuzz", "label": "-test.fuzzworker", "tone": "purple", "curve": 24},
+    {"from": "sync", "to": "race", "label": "racereleasemerge", "tone": "green", "dashed": true, "curve": 26}
+  ],
+  "side_notes": [
+    {
+      "title": "跨工具联动",
+      "text": "同时传 -race -cover 时自动升级 atomic 模式防自竞态；synctest 协程阻塞时也会上报 TSan happens-before 边。",
+      "tone": "blue"
+    }
+  ],
+  "note": "来源：src/runtime/{race,synctest}.go、src/cmd/cover/cover.go、src/internal/fuzz/fuzz.go@go1.26"
+}

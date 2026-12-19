@@ -1,0 +1,65 @@
+{
+  "type": "state_machine",
+  "title": "gcphase 三态切换锁定写屏障与并发标记边界",
+  "subtitle": "writeBarrier.enabled 仅在 _GCmark 与 _GCmarktermination 为真，新对象在标记期直接标黑",
+  "badge": "状态机",
+  "row_height": 172,
+  "states": [
+    {
+      "id": "off",
+      "label": "_GCoff",
+      "sub": "写屏障关闭；后台并发清扫；新分配对象为白色",
+      "row": 0,
+      "col": 0,
+      "tone": "green",
+      "icon": "server"
+    },
+    {
+      "id": "mark",
+      "label": "_GCmark",
+      "sub": "写屏障开启；并发标记与协助；新分配对象为黑色",
+      "row": 0,
+      "col": 1,
+      "tone": "blue",
+      "icon": "bolt"
+    },
+    {
+      "id": "term",
+      "label": "_GCmarktermination",
+      "sub": "写屏障保持开启；停顿回收；清空 mcache 与更新步调",
+      "row": 1,
+      "col": 1,
+      "tone": "amber",
+      "icon": "clock"
+    }
+  ],
+  "transitions": [
+    {
+      "from": "off",
+      "to": "mark",
+      "label": "STW1：清扫终止 + 开启写屏障",
+      "tone": "blue",
+      "curve": -26
+    },
+    {
+      "from": "mark",
+      "to": "term",
+      "label": "gcMarkDone 分布式终止检测",
+      "tone": "amber",
+      "curve": 76
+    },
+    {
+      "from": "term",
+      "to": "off",
+      "label": "STW2 结束：关闭写屏障 + 唤醒清扫",
+      "tone": "green",
+      "curve": 32
+    }
+  ],
+  "guards_title": "并发标记不变式护栏（runtime/mgc.go）",
+  "guards": [
+    "强制安全点：只有全部 P 通过 STW1 看到 writeBarrier.enabled == true，才允许开始扫描对象",
+    "分配即标黑：处于 _GCmark 或 _GCmarktermination 时，新分配堆对象直接置黑，避免被当轮误回收"
+  ],
+  "note": "来源：runtime/mgc.go@go1.26（gcphase 常量与 setGCPhase）"
+}

@@ -1,0 +1,61 @@
+{
+  "type": "matrix_diff",
+  "title": "四代 Go 依赖方案对照：无锁文件为何更确定",
+  "subtitle": "从全局目录到 MVS 模块系统，每次迭代都在压缩不确定性与求解复杂度",
+  "badge": "硬核对照",
+  "width": 1140,
+  "name_col_width": 184,
+  "name_col_title": "方案与年代",
+  "columns": ["版本隔离方式", "选版与求解算法", "可复现保障", "完整性与防篡改"],
+  "rows": [
+    {
+      "name": "GOPATH",
+      "subtitle": "Go 1.0–1.10",
+      "badge": "已淘汰",
+      "tone": "slate",
+      "cells": [
+        "全局单一源码树，无版本维度",
+        "无求解，go get 固定拉取仓库默认分支最新提交",
+        "无保障，同一命令隔天构建即产出不同二进制",
+        "仅依赖 HTTPS / Git 传输层，无目录摘要校验"
+      ]
+    },
+    {
+      "name": "Glide",
+      "subtitle": "2014–2018",
+      "badge": "社区过渡",
+      "tone": "amber",
+      "cells": [
+        "项目根 vendor/ 目录存放依赖源码副本",
+        "解析 glide.yaml 范围约束并按启发式匹配版本",
+        "依赖提交 glide.lock 锁死精确 Git Commit",
+        "无全局透明日志，依赖仓库标签与本地锁文件"
+      ]
+    },
+    {
+      "name": "Dep",
+      "subtitle": "2017–2020 归档",
+      "badge": "官方实验",
+      "tone": "amber",
+      "cells": [
+        "统一扁平化 vendor/ 目录，避免嵌套副本",
+        "回溯约束求解器（SAT 类），支持上下界约束",
+        "清单 Gopkg.toml 与锁文件 Gopkg.lock 双文件分离",
+        "锁文件记录源码哈希，无公网透明日志防分叉"
+      ]
+    },
+    {
+      "name": "Go Modules",
+      "subtitle": "Go 1.11–1.26",
+      "badge": "唯一标准",
+      "tone": "blue",
+      "cells": [
+        "语义导入版本（/v2+ 入路径），允许主版本共存",
+        "MVS 最小版本选择，O(V+E) 图遍历无上界冲突",
+        "go.mod 唯一决定构建列表，Go 1.16 默认 readonly",
+        "go.sum h1: 双层哈希 + sumdb 透明日志 + ML-DSA-44 双签"
+      ]
+    }
+  ],
+  "note": "来源：research.swtch.com/vgo-principles、github.com/golang/dep、go.dev/ref/mod。"
+}

@@ -1,0 +1,29 @@
+{
+  "type": "state_machine",
+  "title": "mspan 经 sweepgen 驱动在缓存、半满与空闲间流转",
+  "subtitle": "每轮 GC 将全局 mheap.sweepgen 加 2，按差值精准隔离未清扫、已清扫与缓存中的 span",
+  "badge": "span 状态机",
+  "row_height": 172,
+  "states": [
+    {"id": "dead", "label": "mSpanDead", "sub": "空闲页归还 mheap pageAlloc", "row": 0, "col": 0, "tone": "slate", "icon": "server"},
+    {"id": "cached", "label": "mcache 缓存", "sub": "sweepgen = sg+3，P 独占分配", "row": 0, "col": 1, "tone": "blue", "icon": "crown"},
+    {"id": "full", "label": "fullSwept", "sub": "allocCount == nelems，无空槽", "row": 0, "col": 2, "tone": "amber", "icon": "clock"},
+    {"id": "partial", "label": "partialSwept", "sub": "sweepgen = sg，有空槽待复用", "row": 1, "col": 1, "tone": "green", "icon": "server"},
+    {"id": "unswept", "label": "Unswept 待扫", "sub": "下轮 sg+=2 后落入 sg-2", "row": 1, "col": 2, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "dead", "to": "cached", "label": "mheap.alloc 初始化", "tone": "blue", "curve": -16},
+    {"from": "cached", "to": "full", "label": "槽满 uncacheSpan", "tone": "amber", "curve": -16},
+    {"from": "cached", "to": "partial", "label": "STW2/释放归还", "tone": "green", "curve": -22},
+    {"from": "partial", "to": "cached", "label": "cacheSpan pop 复用", "tone": "blue", "curve": 24},
+    {"from": "full", "to": "unswept", "label": "新一轮 GC (sg += 2)", "tone": "red", "curve": 18},
+    {"from": "unswept", "to": "partial", "label": "sweep 后仍有活对象", "tone": "green", "curve": 16},
+    {"from": "unswept", "to": "dead", "label": "nalloc == 0 释放页", "tone": "slate", "style": "dashed", "curve": 36}
+  ],
+  "guards_title": "mspan 回收不变量（Sweep Invariants）",
+  "guards": [
+    "全空才还页：仅当 sweep 后存活对象数 nalloc == 0，span 才释放回 mheap；残存 1 个对象也会钉死整页",
+    "原子占坑清扫：bgsweep 与分配线程经 CAS 将 sweepgen 从 sg-2 改为 sg-1，杜绝重复清扫"
+  ],
+  "note": "来源：runtime/mheap.go、mcentral.go、mgcsweep.go@go1.26"
+}

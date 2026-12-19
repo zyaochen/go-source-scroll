@@ -1,0 +1,39 @@
+{
+  "type": "quorum_ring",
+  "mode": "quorum",
+  "title": "三层缓存把绝大多数小对象挡在全局堆锁之外",
+  "subtitle": "P 私有 mcache 无锁响应，缺槽逐级穿透至 mcentral 无锁 spanSet、pageCache 与 mheap",
+  "badge": "分级拓扑",
+  "body_height": 470,
+  "nodes": [
+    {"id": "p0", "label": "P0 mcache", "tag": "136 槽无锁", "angle": -135, "tone": "blue", "icon": "server"},
+    {"id": "p1", "label": "P1 mcache", "tag": "tiny+alloc", "angle": -60, "tone": "blue", "icon": "server"},
+    {"id": "mc", "label": "mcentral[136]", "tag": "双无锁 spanSet", "angle": 20, "tone": "teal", "icon": "crown"},
+    {"id": "mh", "label": "mheap + OS", "tag": "5 层树 / 64 MiB", "angle": 95, "tone": "amber", "icon": "clock"},
+    {"id": "pc", "label": "per-P pageCache", "tag": "64 页 512 KiB", "angle": 165, "tone": "green", "icon": "server"}
+  ],
+  "groups": [
+    {"label": "每 P 无锁层（零原子竞争）", "members": ["p0", "p1", "pc"], "tone": "blue"},
+    {"label": "全局共享与页管理层", "members": ["mc", "mh"], "tone": "amber"}
+  ],
+  "edges": [
+    {"from": "p0", "to": "mc", "label": "refill / uncache", "tone": "blue", "curve": 14},
+    {"from": "p1", "to": "mc", "label": "cacheSpan", "tone": "blue", "curve": -10},
+    {"from": "mc", "to": "pc", "label": "<16 页快路径", "tone": "green", "curve": 16},
+    {"from": "pc", "to": "mh", "label": "空缓存锁堆补 64 页", "tone": "amber", "dashed": true, "curve": 16},
+    {"from": "p0", "to": "mh", "label": ">32,760 B 大对象直达", "tone": "red", "dashed": true, "curve": -18}
+  ],
+  "side_notes": [
+    {
+      "title": "68 × 2 = 136",
+      "text": "67 档小对象加 1 档大对象共 68 类，每类按 scan / noscan 拆成 136 个 spanClass；mcache 与 mcentral 均按 spanClass 索引。",
+      "tone": "blue"
+    },
+    {
+      "title": "锁隔离边界",
+      "text": "每 P 的 pageCache 缓存 64 页（512 KiB），15 页以内 span 免 mheap.lock，覆盖全部 67 档小对象（最大 10 页）。",
+      "tone": "green"
+    }
+  ],
+  "note": "来源：runtime/mcache.go、mcentral.go、mheap.go、mpagecache.go@go1.26"
+}

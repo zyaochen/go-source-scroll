@@ -1,0 +1,27 @@
+{
+  "type": "state_machine",
+  "title": "Mutex 双模式状态机以 1.0 ms 切分吞吐与公平",
+  "subtitle": "正常模式允许自旋与新协程插队换高吞吐，饥饿模式改严格 FIFO 直接交接压住尾延迟",
+  "badge": "状态机",
+  "row_height": 176,
+  "states": [
+    {"id": "unlocked", "label": "Unlocked", "sub": "state == 0（快路径入口）", "row": 0, "col": 0, "tone": "green", "icon": "server"},
+    {"id": "normal", "label": "Normal Locked", "sub": "Locked=1, Starving=0（可自旋 4 轮）", "row": 0, "col": 1, "tone": "blue", "icon": "crown"},
+    {"id": "contended", "label": "Normal + Waiters", "sub": "sema 队列挂起，醒来与新来者竞争", "row": 1, "col": 1, "tone": "amber", "icon": "clock"},
+    {"id": "starving", "label": "Starving Mode", "sub": "Starving=1，新来者禁自旋直排队尾", "row": 1, "col": 0, "tone": "red", "icon": "crash"}
+  ],
+  "transitions": [
+    {"from": "unlocked", "to": "normal", "label": "CAS(0 -> 1)", "tone": "blue", "curve": -20},
+    {"from": "normal", "to": "unlocked", "label": "Add(-1)==0", "tone": "green", "curve": -20},
+    {"from": "normal", "to": "contended", "label": "自旋失败入 sema", "tone": "amber", "curve": 52},
+    {"from": "contended", "to": "normal", "label": "Waiters 归零", "tone": "blue", "curve": 52},
+    {"from": "contended", "to": "starving", "label": "等待 > 1.0 ms", "tone": "red", "curve": 22},
+    {"from": "starving", "to": "normal", "label": "等待<1.0 ms 或末位", "tone": "green", "curve": 22}
+  ],
+  "guards_title": "Mutex 模式切换不变式（internal/sync/mutex.go@go1.26）",
+  "guards": [
+    "防空饥饿守卫：仅当 starving && old&mutexLocked != 0 才置 Starving=1，确保饥饿锁必有持锁与等待者",
+    "退饥饿守卫：队首获锁时只要 !starving || waiters==1 即清 Starving 位，防止双协程锁步卡死"
+  ],
+  "note": "来源：internal/sync/mutex.go 与 runtime/sema.go@go1.26"
+}

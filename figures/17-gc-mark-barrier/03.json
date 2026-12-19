@@ -1,0 +1,45 @@
+{
+  "type": "log_tape",
+  "title": "无写屏障时黑对象指向白对象会让活对象被误回收",
+  "subtitle": "并发修改同时满足「黑对象写入白指针」与「灰对象断开通往该白对象路径」即触发漏标",
+  "badge": "三色剖面",
+  "panels": [
+    {
+      "label": "(a) 初始快照：A 已扫描完成（黑），B 在队列中（灰）且持有 C（白）的唯一引用",
+      "replicas": [
+        {
+          "label": "堆对象视图",
+          "role": "标记进行中",
+          "icon": "server",
+          "tone": "blue",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "A (黑)", "state": "committed"},
+            {"idx": 2, "term": 1, "cmd": "B (灰)->C", "state": "uncommitted"},
+            {"idx": 3, "term": 1, "cmd": "C (白)", "state": "empty"}
+          ]
+        }
+      ],
+      "callout": "此时弱三色不变式成立：白对象 C 仍受灰对象 B 保护"
+    },
+    {
+      "label": "(b) 无写屏障并发改写：Mutator 执行 A.f = C 再执行 B.f = nil，C 失去灰色保护",
+      "replicas": [
+        {
+          "label": "堆对象视图",
+          "role": "不变式破坏",
+          "icon": "crash",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 2, "cmd": "A (黑)->C", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "B (灰)->nil", "state": "uncommitted"},
+            {"idx": 3, "term": 2, "cmd": "C (白·漏标)", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "A 不再被重扫，B 扫完后队列为空，活对象 C 保持白色并在清扫期被错误释放"
+    }
+  ],
+  "note": "来源：Dijkstra et al. (1978) 与 runtime/mbarrier.go@go1.26"
+}

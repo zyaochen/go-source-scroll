@@ -1,0 +1,61 @@
+{
+  "type": "evolution_chain",
+  "title": "抢占机制四代演进：从协作盲区到异步信号",
+  "subtitle": "十六年里 Go 用信号注入与内核精简，逐步抹平紧循环卡死、EINTR 与多核轮询争用",
+  "badge": "演进链",
+  "cols": 2,
+  "steps": [
+    {
+      "era": "Go 1.0–1.1",
+      "title": "无抢占纯协作",
+      "problem": "仅在通道、锁与 I/O 主动让出，死循环独占线程",
+      "breakthrough": "Go 1.1 引入 GMP 与紧耦合 netpoller，提速 30%–40%",
+      "new_pain": "单核下纯计算循环直接饿死同进程其他协程",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.2–1.13",
+      "title": "函数序言协作抢占",
+      "problem": "需要无额外开销的周期性让出点",
+      "breakthrough": "复用栈检查哨兵 stackPreempt，函数入口零成本触发让出",
+      "new_pain": "无函数调用的紧循环仍卡死 GC STW（#10958），回边检查慢 7.8%",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.14",
+      "title": "SIGURG 异步抢占",
+      "problem": "紧循环没有函数调用，无法到达协作安全点",
+      "breakthrough": "sysmon 发 SIGURG 注入 asyncPreempt，正常路径 0.0% 减速",
+      "new_pain": "引发 Darwin 信号风暴（#37741）与慢调用 EINTR 激增（#38033）",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.15–1.26",
+      "title": "信号收口与轮询精简",
+      "problem": "信号打断系统调用，192 核并发 epoll_wait 吞掉 65% CPU",
+      "breakthrough": "Go 1.15 重试 EINTR；1.23 换 eventfd；1.25 单 P 轮询与 ARM64 原子 SP",
+      "new_pain": "单次 epoll 仍以 128 槽为上限，超高扇出需多实例拆分",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "Unix 异步路径",
+      "detail": "preemptM 经 tgkill/pthread_kill 发 SIGURG，doSigPreempt 校验安全点后注入调用",
+      "tone": "blue"
+    },
+    {
+      "title": "Windows 异步路径",
+      "detail": "持 suspendLock 调 SuspendThread 与 GetThreadContext，在上下文中注入 asyncPreempt",
+      "tone": "teal"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "设计权衡",
+      "text": "Austin Clements（#24543）放弃慢 7.8% 的循环回边检查，用 ~0.3% 二进制元数据换来 0.0% 常规开销的信号异步抢占。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：Go 1.1/1.2/1.14/1.15/1.23/1.25/1.26 release notes、proposal #24543 与 runtime/preempt.go@go1.26.1。"
+}

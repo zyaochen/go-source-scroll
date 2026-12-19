@@ -1,0 +1,27 @@
+{
+  "type": "decision_tree",
+  "title": "循环选型三问：for-range、下标遍历与迭代器取舍",
+  "subtitle": "按数据源形态、元素尺寸与拉取需求逐层分叉（基准取 Go 1.26.1 1,024 元素实测）",
+  "badge": "选型决策",
+  "width": 1260,
+  "nodes": [
+    {"id": "q1", "kind": "question", "label": "遍历目标是否为切片 / 数组等内建容器？"},
+    {"id": "q2", "kind": "question", "label": "单元素体积 > 8 B 或需原地写回元素？"},
+    {"id": "o_val", "kind": "recommend", "label": "for _, v := range xs", "detail": "8 B int64 走 cheapComputableIndex，270.5 ns（0.26 ns/项）", "tone": "green"},
+    {"id": "o_idx", "kind": "recommend", "label": "for i := range xs（下标访问 xs[i]）", "detail": "512 B 结构体 574.7 ns，比值拷贝 9,421 ns 快 16.4×", "tone": "blue"},
+    {"id": "q3", "kind": "question", "label": "需要外部按需拉取（合并多流 / 锁步比对）？"},
+    {"id": "o_push", "kind": "recommend", "label": "Push 迭代器 iter.Seq / Seq2", "detail": "可内联 1,215 ns、0 alloc；原生支持 break / defer / return", "tone": "blue"},
+    {"id": "o_pull", "kind": "recommend", "label": "iter.Pull(seq) + defer stop()", "detail": "底层 runtime.coro 切换，37,880 ns / 256 B / 7 alloc（慢 31.2×）", "tone": "amber"},
+    {"id": "warn", "kind": "antipattern", "label": "反模式：热路径用 iter.Pull 或大结构体值拷贝", "detail": "漏调 stop() 滞留协程栈；512 B 值拷贝每次遍历多拷 512.0 KiB", "tone": "red"}
+  ],
+  "edges": [
+    {"from": "q1", "to": "q2", "label": "是（内建）", "tone": "blue"},
+    {"from": "q1", "to": "q3", "label": "否（自定义序列）", "tone": "teal"},
+    {"from": "q2", "to": "o_val", "label": "否（<= 8 B 只读）", "tone": "green"},
+    {"from": "q2", "to": "o_idx", "label": "是（大结构体/原地改）", "tone": "blue"},
+    {"from": "q3", "to": "o_push", "label": "否（顺序消费）", "tone": "blue"},
+    {"from": "q3", "to": "o_pull", "label": "是（多流锁步）", "tone": "amber"},
+    {"from": "o_pull", "to": "warn", "label": "热循环警示", "tone": "red"}
+  ],
+  "note": "来源：Go 1.26.1 实测与 calc/09.py 输出（Apple M4 Pro, 14 P）。"
+}

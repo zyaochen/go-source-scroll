@@ -1,0 +1,58 @@
+{
+  "type": "log_tape",
+  "title": "Go 1.23 bmap 紧凑排布：8 槽分组靠溢出链兜底冲突",
+  "subtitle": "把 8 个 key 放一起再放 8 个 elem 省去对齐填充，但超 8 键即挂出堆上 overflow 指针链",
+  "badge": "桶剖面",
+  "panels": [
+    {
+      "label": "(a) 主桶 bmap[i]：tophash[8] + 8×Key + 8×Elem + overflow 指针（128 B 以上自动转指针）",
+      "replicas": [
+        {
+          "label": "bmap[i]",
+          "role": "主桶（8 槽满）",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 4,
+          "entries": [
+            {"idx": 1, "term": 8, "cmd": "tophash[0..7]", "state": "committed"},
+            {"idx": 2, "term": 8, "cmd": "keys[0..7]", "state": "committed"},
+            {"idx": 3, "term": 8, "cmd": "elems[0..7]", "state": "committed"},
+            {"idx": 4, "term": 1, "cmd": "*overflow", "state": "conflict"}
+          ]
+        }
+      ],
+      "callout": "先顺序扫 8 字节 tophash，命中才跳到 key/elem 区比对；tophash < 5 保留给空槽与搬迁标记"
+    },
+    {
+      "label": "(b) 冲突溢出链：负载 6.5/8（81.25%）时 20.90% 的主桶已挂载溢出桶，查找退化为链表追指针",
+      "replicas": [
+        {
+          "label": "主桶",
+          "role": "buckets[h & mask]",
+          "icon": "server",
+          "tone": "amber",
+          "commit_idx": 2,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "tophash[8]", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "8 对 KV 满", "state": "committed"},
+            {"idx": 3, "term": 3, "cmd": "next -> ovf1", "state": "conflict"}
+          ]
+        },
+        {
+          "label": "溢出桶 1",
+          "role": "堆上独立分配",
+          "icon": "bolt",
+          "tone": "red",
+          "commit_idx": 1,
+          "entries": [
+            {"idx": 1, "term": 1, "cmd": "tophash[8]", "state": "committed"},
+            {"idx": 2, "term": 2, "cmd": "k9 / v9", "state": "uncommitted"},
+            {"idx": 3, "term": 0, "cmd": "emptyRest", "state": "empty"}
+          ]
+        }
+      ],
+      "callout": "B>=4 时预分配 2^(B-4) 个溢出桶；删键只置 emptyOne，桶数组永不缩容"
+    }
+  ],
+  "note": "来源：runtime/map.go@go1.23.0（bucketCnt=8、loadFactor=6.5、minTopHash=5）"
+}

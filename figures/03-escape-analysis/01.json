@@ -1,0 +1,62 @@
+{
+  "type": "evolution_chain",
+  "title": "逃逸分析四代演进：从保守上堆到切片回栈",
+  "subtitle": "从 Go 1.0 保守语法树推导，到 Go 1.13 图论重写、Go 1.21 反射解绑与 Go 1.25/1.26 切片推测回栈",
+  "badge": "演进链",
+  "cols": 4,
+  "width": 1240,
+  "steps": [
+    {
+      "era": "Go 1.0–1.12",
+      "title": "旧版 esc.go 与补丁期",
+      "problem": "C 转译代码规则零散，Go 1.0.1 曾因延迟闭包漏逃导致悬垂栈指针",
+      "breakthrough": "以保守上堆保安全，确立不变量（栈指针不入堆、不越寿）",
+      "new_pain": "复杂赋值链路误判偏多，诊断信息碎片化且难演进",
+      "tone": "slate"
+    },
+    {
+      "era": "Go 1.13–1.15",
+      "title": "加权有向图重写",
+      "problem": "旧逃逸 pass 难以精确追踪多层指针解引用与跨函数参数流",
+      "breakthrough": "internal/escape 改用带权边与 Bellman-Ford 求解，Go 1.14 恢复 -m=2",
+      "new_pain": "reflect.ValueOf 仍硬编码强制上堆，动态尺寸切片一律走堆",
+      "tone": "amber"
+    },
+    {
+      "era": "Go 1.20–1.24",
+      "title": "PGO 内联与反射解绑",
+      "problem": "跨函数调用与反射入口将大量短命值保守推向堆分配器",
+      "breakthrough": "Go 1.21 取消 ValueOf 强制逃逸，Go 1.22 交错去虚拟化，Go 1.24 加 #cgo noescape",
+      "new_pain": "变量长度 make([]T, n) 与 append 扩容仍制造大量短命堆垃圾",
+      "tone": "blue"
+    },
+    {
+      "era": "Go 1.25–1.26",
+      "title": "切片 32 B 栈缓冲与 move2heap",
+      "problem": "非编译期常量容量的切片和循环 append 返回值反复触发堆分配",
+      "breakthrough": "Go 1.25 引入 32 B 推测栈缓冲，Go 1.26 用 slice.Funcs + move2heap 覆盖返回切片",
+      "new_pain": "跨包非内联泛型仍缺逃逸摘要，错误 unsafe.Pointer 易暴露栈悬垂",
+      "tone": "green"
+    }
+  ],
+  "branches": [
+    {
+      "title": "静态精准化路线",
+      "detail": "依赖内联、PGO 与跨包 leaks 摘要消除假逃逸，零运行时开销",
+      "tone": "teal"
+    },
+    {
+      "title": "混合推测回栈路线",
+      "detail": "编译期插 32 B 栈缓冲分支 + move2heap，按运行时容量动态兜底上堆",
+      "tone": "purple"
+    }
+  ],
+  "sticky_notes": [
+    {
+      "title": "核心边界",
+      "text": "逃逸分析是编译期优化而非语言语义承诺：版本升级可让更多值留在栈上，依赖堆地址稳定的 unsafe 代码将立刻暴露缺陷（#73199）。",
+      "tone": "amber"
+    }
+  ],
+  "note": "来源：go.dev/doc/go1.13–go1.26、go.dev/blog/allocation-optimizations、cmd/compile/internal/escape。"
+}

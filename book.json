@@ -1,0 +1,20 @@
+{
+  "title": "Go 源码长卷",
+  "repo": "go-source-scroll",
+  "github_user": "zyaochen",
+  "author": "zyaochen",
+  "description": "从 goroutine 到 GC 的手绘 Go 源码演进长卷",
+  "prefix": "GS",
+  "stages": [
+    "编译前夜",
+    "语言机制",
+    "调度同步",
+    "内存与GC",
+    "工具链与演进"
+  ],
+  "min_chars": 20000,
+  "max_chars": 55000,
+  "min_figs": 8,
+  "min_refs": 15,
+  "min_runbook_items": 8
+}
