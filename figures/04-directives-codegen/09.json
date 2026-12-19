@@ -27,7 +27,7 @@
       "tone": "red",
       "cells": [
         "Go 1.14 -race 默认开 -d=checkptr=1 跑单测",
-        "(*freelist).write 崩溃；修复后延迟仅变 -0.3%～+1.1%",
+        "(*freelist).write 崩溃；修复后延迟仅变 -1.5%～+1.1%",
         "未对齐转换与 [maxAlloc] 巨型数组强转跨堆对象",
         "改精确长度 unsafe.Slice，CI 强制 -race 门禁"
       ]

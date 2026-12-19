@@ -195,10 +195,10 @@ Go 1.6 确立了 `cgo` 指针传递的两条核心禁令 [[2]](https://go.dev/do
 | `C.c_noop()` | 13.02 ns/op | 0 B / 0 allocs | 7.1× | `entersyscall` + `asmcgocall` + `exitsyscall` |
 | `C.c_noop_nc()`（仅 `nocallback`） | 14.18 ns/op | 0 B / 0 allocs | 7.8× | 无指针时多付 +1.16 ns 维护 `nocgocallback` |
 | `C.c_sum_ptr(&x)`（默认） | 21.82 ns/op | 8 B / 1 allocs | 12.0× | `_Cgo_use(p0)` 强迫 `x` 逃逸上堆 |
-| `C.c_sum_ptr_opt(&x)`（双指令） | 16.66 ns/op | 0 B / 0 allocs | 9.2× | `_Cgo_keepalive` 留栈，省 5.16 ns（-23.6%）零分配 |
-| `C.c_read_box(&box)`（`cgocheck=1`） | 35.44 ns/op | 24 B / 1 allocs | 19.5× | 24 B 逃逸 + `arg=true` 精检 `CBox.ptr`（+6.06 ns / +20.6%） |
+| `C.c_sum_ptr_opt(&x)`（双指令） | 16.66 ns/op | 0 B / 0 allocs | 9.1× | `_Cgo_keepalive` 留栈，省 5.16 ns（-23.6%）零分配 |
+| `C.c_read_box(&box)`（`cgocheck=1`） | 35.44 ns/op | 24 B / 1 allocs | 19.4× | 24 B 逃逸 + `arg=true` 精检 `CBox.ptr`（+6.06 ns / +20.6%） |
 | `C.c_read_box(&box)`（`cgocheck=0`） | 29.38 ns/op | 24 B / 1 allocs | 16.1× | 跳过 `_cgoCheckPointer` 的纯逃逸+切栈开销 |
-| `C.c_read_box((*C.CBox)(p))`（`cgocheck=1`） | 27.96 ns/op | 0 B / 0 allocs | 15.4× | `arg=nil` 退化为 `findObject` + 全堆位图扫描（+9.34 ns / +50.2%） |
+| `C.c_read_box((*C.CBox)(p))`（`cgocheck=1`） | 27.96 ns/op | 0 B / 0 allocs | 15.3× | `arg=nil` 退化为 `findObject` + 全堆位图扫描（+9.34 ns / +50.2%） |
 | `C.c_read_box((*C.CBox)(p))`（`cgocheck=0`） | 18.62 ns/op | 0 B / 0 allocs | 10.2× | 复用堆对象且关闭指针检查 |
 | `C.c_call_go(v)`（Go→C→Go 回调） | 46.07 ns/op | 0 B / 0 allocs | 25.3× | 叠加 `crosscall2` + `cgocallbackg` + `lockOSThread`（3.54× 单向） |
 
@@ -317,11 +317,11 @@ Go 1.26.1 受 Go 1 兼容性制约未给 `plugin` 标 `Deprecated:`，但 `src/p
 
 2015 年 12 月 10 日，Cockroach Labs 工程师 Tobias Grieger 发布《The cost and complexity of Cgo》，复盘 CockroachDB 通过 `cgo` 接入 RocksDB、Snappy、Protobuf、jemalloc 与 LZ4 时面临的全套边界代价 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)；次月 Dave Cheney 发表《cgo is not Go》进一步总结了跨界陷阱 [[34]](https://dave.cheney.net/2016/01/18/cgo-is-not-go)。
 
-复盘记录了三项关键证据：第一，在 `-gcflags '-l'` 关闭内联的 8 核最小基准下，空 `cgo` 调用 `BenchmarkCGO-8` 为 171 ns/op，纯 Go `BenchmarkGo-8` 为 1.83 ns/op，落差达 93.4×（文中约计 100×）；虽在重型存储调用下会被内部工作量摊薄，但高频使用 `C.CString`/`C.GoBytes` 跨界拷贝字节串会显著抬升 CPU 与 GC 负担 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)。第二，“Cgoroutines != Goroutines”——一次阻塞式 `cgo` 调用独占一条 OS 线程及兆字节级系统栈，将无界请求直接送入阻塞 C 函数会派生数百上千条线程，迅速触达 `ulimit -r` 或 `debug.SetMaxThreads`（默认 10,000）导致进程终止 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)。第三，引入 `cgo` 随即失去 Go 1.5 开箱交叉编译，静态构建需追加 `-installsuffix`、`-extldflags "-static"` 与 `-a`，且 C 侧脱离 `pprof`、栈回溯与 Go 堆观测 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)[[34]](https://dave.cheney.net/2016/01/18/cgo-is-not-go)（堆外内存治理见 [SRE-Runtime · 原生分配器与堆外内存](https://zyaochen.github.io/sre-runtime/04-native-allocators-offheap/)）。
+复盘记录了三项关键证据：第一，在 `-gcflags '-l'` 关闭内联的 8 核最小基准下，空 `cgo` 调用 `BenchmarkCGO-8` 为 171 ns/op，纯 Go `BenchmarkGo-8` 为 1.83 ns/op，落差达 93.4×（文中约计 100×）；虽在重型存储调用下会被内部工作量摊薄，但高频使用 `C.CString`/`C.GoBytes` 跨界拷贝字节串会显著抬升 CPU 与 GC 负担 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)。第二，“Cgoroutines != Goroutines”——一次阻塞式 `cgo` 调用独占一条 OS 线程及兆字节级系统栈，将无界请求直接送入阻塞 C 函数会派生数百上千条线程，迅速触达系统进程/线程上限（原博客写作 `ulimit -r`，Linux 下对应用户进程/线程数上限为 `ulimit -u`）或 `debug.SetMaxThreads`（默认 10,000）导致进程终止 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)。第三，引入 `cgo` 随即失去 Go 1.5 开箱交叉编译，静态构建需追加 `-installsuffix`、`-extldflags "-static"` 与 `-a`，且 C 侧脱离 `pprof`、栈回溯与 Go 堆观测 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)[[34]](https://dave.cheney.net/2016/01/18/cgo-is-not-go)（堆外内存治理见 [SRE-Runtime · 原生分配器与堆外内存](https://zyaochen.github.io/sre-runtime/04-native-allocators-offheap/)）。
 
 ### 【公开事故】Go 1.14 `-d=checkptr` 上线触发 `etcd-io/bbolt` 崩溃与非指针放宽
 
-2019 年 10 月 `golang/go#34964` 推动 `-d=checkptr` 随 `-race`/`-msan` 默认启用 [[25]](https://github.com/golang/go/issues/34964)，2020 年 2 月 Go 1.14 发布后立即照出存储库 `etcd-io/bbolt@v1.3.3` 的历史 `unsafe` 隐患：在 `-race` 下执行测试时，`(*freelist).write`（由 `(*Tx).Commit` 触发）抛出 `panic: runtime error: unsafe pointer conversion` [[5]](https://go.dev/doc/go1.14)[[32]](https://github.com/etcd-io/bbolt/pull/201)。
+2019 年 10 月 `golang/go#34964` 推动 `-d=checkptr` 随 `-race`/`-msan` 默认启用 [[25]](https://github.com/golang/go/issues/34964)，次月（2019 年 11 月，Go 1.14 开发期测试中）即在 `etcd-io/bbolt#187` 暴露出 `etcd-io/bbolt@v1.3.3` 的历史 `unsafe` 隐患：在 `-race` 下执行测试时，`(*freelist).write`（由 `(*Tx).Commit` 触发）抛出 `panic: runtime error: unsafe pointer conversion` [[5]](https://go.dev/doc/go1.14)[[32]](https://github.com/etcd-io/bbolt/pull/201)。
 
 Josh Rickmar 在 PR `#201`（commit `543c40a`，2020 年 3 月 19 日合入 `v1.3.4`）定位出两处违规：用 `(*[maxAllocSize]T)(ptr)[:n]` 巨型数组强转导致结束地址跨越多个堆对象，以及在硬件容忍架构上做未对齐强转 [[32]](https://github.com/etcd-io/bbolt/pull/201)。改用精确尺寸切片并消除未对齐强转后，24 核 `darwin/amd64` 基准显示几乎零性能回归（复算见 `calc/04.py`）：
 

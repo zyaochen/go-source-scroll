@@ -16,9 +16,9 @@
 - **8 字节控制字并行过滤同时拉高吞吐与负载上限**：Go 1.23 拉链桶在 81.25%（6.5/8）负载下已有 20.90% 主桶挂出溢出链，命中与未命中平均标量扫描 4.25 与 6.50 槽 [[12]](https://github.com/golang/go/blob/go1.23.0/src/runtime/map.go)。Go 1.24+ Swiss Table 用 57 位 `H1` + 7 位 `H2` 配 8 字节 `ctrlGroup`，靠 AMD64 SIMD（5 指令）或通用 6 步 SWAR 一次滤 8 槽，最大负载升至 87.5%（7/8）；满载下命中平均仅 1.217 次组探测、0.041 次 `Equal()` 误比对 [[16]](https://github.com/golang/go/blob/master/src/internal/runtime/maps/group.go)[[19]](https://github.com/golang/go/blob/master/src/cmd/compile/internal/ssagen/intrinsics.go)。
 - **可扩展哈希用 1,024 槽子表封顶单次扩容停顿并消除旧桶滞留**：Go 1.23 搬迁只在写删时推进，写稀少的大缓存会长期滞留 1.5× 主桶；Datadog 的 350 万条 `shardRoutingCache` 因此在 Go 1.23 占 726.4 MiB（精确 725.0 MiB），升 Go 1.24 改由 3,900–3,907 张 1,024 槽子表管理后降至约 217 MiB，省下约 70.0% 活堆与约 1.0 GiB RSS [[15]](https://github.com/golang/go/blob/master/src/internal/runtime/maps/map.go)[[29]](https://www.datadoghq.com/blog/engineering/go-swiss-tables/)。
 - **Go 1.25 补齐墓碑清理，但内建 Map 删除仍永不缩容**：删插循环曾在 Go 1.24rc1 引发 128 → 1,024 槽（8.0×）膨胀（`#70886`），Go 1.25 补入 `pruneTombstones`（10% 阈值原地回收） [[17]](https://github.com/golang/go/blob/master/src/internal/runtime/maps/table.go)[[25]](https://github.com/golang/go/issues/70886)。但 `delete()` 与 `clear()` 仍不缩表（`#20135`），OpenTelemetry Collector `k8sattributes` 曾因此每日线性净增约 500 MB 堆内存 [[27]](https://github.com/golang/go/issues/20135)[[28]](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/47337)。
-- **`sync.Map` 同在 Go 1.24 换装 16 叉 `HashTrieMap`，Go 1.26 转正为唯一实现**：Go 1.9–1.23 双表架构写新键可能触发锁内 $`O(N)`$ 全量拷贝 [[9]](https://go.dev/doc/go1.9)[[22]](https://github.com/golang/go/blob/go1.23.0/src/sync/map.go)；Go 1.24 改用 16 叉 `internal/sync.HashTrieMap`（`#70683`），10 万键仅 5 层、约 6,250 把独立写锁且删空自动缩容，Go 1.26 移除全部回退开关 [[4]](https://go.dev/doc/go1.26)[[23]](https://github.com/golang/go/blob/master/src/internal/sync/hashtriemap.go)[[24]](https://github.com/golang/go/issues/70683)。
+- **`sync.Map` 同在 Go 1.24 换装 16 叉 `HashTrieMap`，Go 1.26 转正为唯一实现**：Go 1.9–1.23 双表架构写新键可能触发锁内 $`O(N)`$ 全量拷贝 [[9]](https://go.dev/doc/go1.9)[[22]](https://github.com/golang/go/blob/go1.23.0/src/sync/map.go)；Go 1.24 改用 16 叉 `internal/sync.HashTrieMap`（`#70683`），10 万键仅 5 层、约 6,250 把独立写锁且删空自动缩容，Go 1.26 移除全部回退开关 [[4]](https://github.com/golang/go/blob/go1.26.0/src/internal/goexperiment/flags.go)[[23]](https://github.com/golang/go/blob/master/src/internal/sync/hashtriemap.go)[[24]](https://github.com/golang/go/issues/70683)。
 
-沿着本书「结构、时序、成本、演进」四个维度，本篇剖析语言内建哈希映射：结构维度拆解 `hmap`/`bmap`、`ctrlGroup` 与 `HashTrieMap`；时序维度追踪渐进搬迁、1,024 槽裂变、遍历回查与双表提升；成本维度量化探测次数、SIMD/SWAR 吞吐与内存放大；演进维度贯通 Go 1.0 至 Go 1.26 的三代替换。写作地图参考 draveness《Go 语言设计与实现》（2020 年停更，对应 Go 1.14 前后） [[31]](https://draven.co/golang/docs/part2-foundation/ch03-datastructure/golang-hashmap/) 与 golang.design《Go 语言底层原理剖析》（持续更新至 Go 1.26） [[32]](https://golang.design/under-the-hood/)，全部机制与算例均经 Go 官方源码与复算脚本核验。数组切片见 [GS-05](./05-array-slice-string.md)，`for-range` 降糖见 [GS-09](./09-for-range-select.md)，并发原语见 [GS-14](./14-sync-primitives.md)，连续内存搬迁与栈复制见 [GS-19](./19-stack-management.md)。
+沿着本书「结构、时序、成本、演进」四个维度，本篇剖析语言内建哈希映射：结构维度拆解 `hmap`/`bmap`、`ctrlGroup` 与 `HashTrieMap`；时序维度追踪渐进搬迁、1,024 槽裂变、遍历回查与双表提升；成本维度量化探测次数、SIMD/SWAR 吞吐与内存放大；演进维度贯通 Go 1.0 至 Go 1.26 的三代替换。写作地图参考 draveness《Go 语言设计与实现》（2020 年停更，对应 Go 1.14 前后） [[31]](https://draven.co/golang/docs/part2-foundation/ch03-datastructure/golang-hashmap/) 与 golang.design《Go 语言原本》（持续更新至 Go 1.26） [[32]](https://golang.design/under-the-hood/)，全部机制与算例均经 Go 官方源码与复算脚本核验。数组切片见 [GS-05](./05-array-slice-string.md)，`for-range` 降糖见 [GS-09](./09-for-range-select.md)，并发原语见 [GS-14](./14-sync-primitives.md)，连续内存搬迁与栈复制见 [GS-19](./19-stack-management.md)。
 
 ![Go Map 三代演化：从桶链搬迁到 Swiss Table 并行探测](assets/06-map-swisstable/fig-01.svg)
 
@@ -98,7 +98,7 @@ Go 1.23 `runtime/map.go` 顶部记录了 64 位下 8 B 键 + 8 B 值满载扩容
 
 ## 第 2 章 · Swiss Table 破局（Go 1.24–1.26）：控制字、SIMD/SWAR 并行探测与墓碑清理
 
-2017 年 Google 团队（Sam Benzaquen、Alkis Evlogimenos、Matt Kulukundis、Roman Perepelitsa）提出 Swiss Table 并于 2018 年开源至 Abseil [[1]](https://go.dev/blog/swisstable)[[5]](https://abseil.io/about/design/swisstables)。2022 年 8 月社区提出 `golang/go#54766`，经 CockroachDB `cockroachdb/swiss` 验证 Go 迭代语义后，由 Michael Pratt 落地至 Go 1.24（`runtime/map_swiss.go`，提供 `GOEXPERIMENT=noswissmap` 回退） [[2]](https://github.com/golang/go/issues/54766)[[3]](https://go.dev/doc/go1.24)[[13]](https://github.com/golang/go/blob/go1.24.0/src/runtime/map_swiss.go)[[30]](https://github.com/cockroachdb/swiss)。到 Go 1.26，旧桶链与回退开关已移除，`runtime/map.go` 经 `internal/runtime/maps` 成为唯一内建实现 [[4]](https://go.dev/doc/go1.26)[[14]](https://github.com/golang/go/blob/master/src/runtime/map.go)。
+2017 年 Google 团队（Sam Benzaquen、Alkis Evlogimenos、Matt Kulukundis、Roman Perepelitsa）提出 Swiss Table 并于 2018 年开源至 Abseil [[1]](https://go.dev/blog/swisstable)[[5]](https://abseil.io/about/design/swisstables)。2022 年 8 月社区提出 `golang/go#54766`，经 CockroachDB `cockroachdb/swiss` 验证 Go 迭代语义后，由 Michael Pratt 落地至 Go 1.24（`runtime/map_swiss.go`，提供 `GOEXPERIMENT=noswissmap` 回退） [[2]](https://github.com/golang/go/issues/54766)[[3]](https://go.dev/doc/go1.24)[[13]](https://github.com/golang/go/blob/go1.24.0/src/runtime/map_swiss.go)[[30]](https://github.com/cockroachdb/swiss)。到 Go 1.26，旧桶链与回退开关已移除，`runtime/map.go` 经 `internal/runtime/maps` 成为唯一内建实现 [[4]](https://github.com/golang/go/blob/go1.26.0/src/internal/goexperiment/flags.go)[[14]](https://github.com/golang/go/blob/master/src/runtime/map.go)。
 
 ### 2.1 从 Abseil 16 槽到 Go 8 槽 `ctrlGroup` 与 ABI 化布局
 
@@ -338,7 +338,7 @@ Go 1.24 将源自 Go 1.23 `unique` 包的并发哈希前缀树 `internal/sync.Ha
 - [ ] **防 `concurrent map` 崩溃与 3 GB 栈日志风暴**：CI 对共享状态包跑 `go test -race -count=1 ./...`；高协程容器为 stderr 日志采集设突刺限速与截断阈值，旧版 Go 1.22 尽快升级规避 `#68019`。
 - [ ] **定位旧版 `sync.Map` 的 `dirtyLocked` 锁毛刺**：Go 1.23 及以下查 `/debug/pprof/mutex` 或 `go tool trace`，若 `sync.(*Map).dirtyLocked` 单次持锁超 1.0 ms，升级 Go 1.24+ 自动切 `HashTrieMap` 或改分片锁。
 - [ ] **排查大稀疏 Map 的 `for range` 空扫热点**：若 `(*Iter).Next` 或 `mapiternext` 占 CPU 异常高，查是否高频遍历曾涨到百万槽、现仅剩数百键的稀疏 Map，及时重建压缩或拆出活跃键集。
-- [ ] **留存 Go 1.23 → 1.24–1.26 升级四项基线**：记录升级前后 Map `inuse_space`、容器 RSS P99、Map CPU 占比与业务 P99；遇 OS RSS 波动先用 `pprof` 区分 live heap 与分配器映射（Go 1.26 已无 `noswissmap`，需直接与旧版二进制做预发 A/B 对比） [[4]](https://go.dev/doc/go1.26)[[29]](https://www.datadoghq.com/blog/engineering/go-swiss-tables/)。
+- [ ] **留存 Go 1.23 → 1.24–1.26 升级四项基线**：记录升级前后 Map `inuse_space`、容器 RSS P99、Map CPU 占比与业务 P99；遇 OS RSS 波动先用 `pprof` 区分 live heap 与分配器映射（Go 1.26 已无 `noswissmap`，需直接与旧版二进制做预发 A/B 对比） [[4]](https://github.com/golang/go/blob/go1.26.0/src/internal/goexperiment/flags.go)[[29]](https://www.datadoghq.com/blog/engineering/go-swiss-tables/)。
 
 ---
 
@@ -371,7 +371,7 @@ Go 1.24 将源自 Go 1.23 `unique` 包的并发哈希前缀树 `internal/sync.Ha
 
 [3] The Go Authors. Go 1.24 Release Notes (2025) [https://go.dev/doc/go1.24](https://go.dev/doc/go1.24)
 
-[4] The Go Authors. Go 1.26 Release Notes (2026) [https://go.dev/doc/go1.26](https://go.dev/doc/go1.26)
+[4] The Go Authors. Go Source (Go 1.26.0): src/internal/goexperiment/flags.go (2026) [https://github.com/golang/go/blob/go1.26.0/src/internal/goexperiment/flags.go](https://github.com/golang/go/blob/go1.26.0/src/internal/goexperiment/flags.go)
 
 [5] Sam Benzaquen, Alkis Evlogimenos, Matt Kulukundis, Roman Perepelitsa (Abseil). Swiss Tables Design Notes (2018) [https://abseil.io/about/design/swisstables](https://abseil.io/about/design/swisstables)
 
@@ -413,7 +413,7 @@ Go 1.24 将源自 Go 1.23 `unique` 包的并发哈希前缀树 `internal/sync.Ha
 
 [24] Michael Knyszek (Go Issue #70683). sync: replace Map implementation with HashTrieMap (2024) [https://github.com/golang/go/issues/70683](https://github.com/golang/go/issues/70683)
 
-[25] PJ Malloy, Keith Randall (Go Issue #70886). runtime: Swiss Table maps can double size multiple times when deleting/adding elements (2024–2025) [https://github.com/golang/go/issues/70886](https://github.com/golang/go/issues/70886)
+[25] thepudds, Keith Randall (Go Issue #70886). runtime: Swiss Table maps can double size multiple times when deleting/adding elements (2024–2025) [https://github.com/golang/go/issues/70886](https://github.com/golang/go/issues/70886)
 
 [26] Brad Fitzpatrick (Go Issue #68019). runtime: concurrent map iter+write fatal doesn't respect GOTRACEBACK (2024–2025) [https://github.com/golang/go/issues/68019](https://github.com/golang/go/issues/68019)
 

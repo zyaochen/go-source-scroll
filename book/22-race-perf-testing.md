@@ -345,7 +345,7 @@ func TestWithDeadlineExactBoundary(t *testing.T) {
 
 2022 年 PLDI 论文《A Study of Real-World Data Races in Golang》（Uber 工程师 Milind Chabbi 与 Murali Krishna Ramanathan）披露了超大规模 Go 工程运行动态竞态检测的一手数据 [[22]](https://arxiv.org/abs/2204.00764)：Uber 在包含 4,600 万行 Go 代码、承载约 2,100 个独立微服务的单仓持续部署原生 `-race`；6 个月内系统累计检出超过 2,000 起数据竞态，推动 210 位开发者提交 790 个补丁修复了超过 1,000 起竞态 [[22]](https://arxiv.org/abs/2204.00764)。
 
-论文将这上千起已修复竞态聚类为六大 Go 语法高频模式 [[22]](https://arxiv.org/abs/2204.00764)：
+论文基于这些已修复竞态提出七条高层观察，并重点拆解了六类高频 Go 并发缺陷模式 [[22]](https://arxiv.org/abs/2204.00764)：
 
 1. **闭包按引用捕获自由变量**：`for` 循环变量或外层共享 `err` 被多个 `go func()` 闭包透明捕获（该痛点直接推动 Go 1.22 改为按迭代独立分配循环变量，见 [GS-09](./09-for-range-select.md)）；
 2. **切片共享底层数组混淆**：并发 `append` 未超 `cap` 时覆写共享底层数组或相邻子切片；
@@ -367,8 +367,8 @@ Go 1.19 之前，高并发网络服务与标准库自身在跑 `go test -race` �
 覆盖率引导模糊测试在 Go 漏洞库（`pkg.go.dev/vuln`）留下了三起标准库解析器代表性 CVE，均由 OSS-Fuzz 自动化挖掘：
 
 - **`archive/tar` 无上限头分配（CVE-2022-2879 / GO-2022-1037，2022 年 10 月）**：`tar.Reader.Read` 未限制单个 tar 文件头最大尺寸，畸形归档可诱导无界内存分配导致 OOM 或 panic，由 Adam Korczynski（ADA Logics）与 OSS-Fuzz 发现 [[24]](https://pkg.go.dev/vuln/GO-2022-1037)。
-- **`archive/zip` 畸形归档致命崩溃（CVE-2021-39293 / GO-2022-0273，2022 年 5 月）**：前序漏洞（CVE-2021-33196）不完整修复后，OSS-Fuzz 沿新边继续变异，再次在 `zip.NewReader`/`OpenReader` 触发 panic 或不可 `recover` 的致命错误 [[25]](https://pkg.go.dev/vuln/GO-2022-0273)。
-- **`math/big` 超大指数崩溃（CVE-2021-33198 / GO-2021-0242，2022 年 2 月）**：`big.Rat.SetString` 与 `UnmarshalText` 处理超大指数文本时触发未保护的巨量分配与 fatal error，同样由 OSS-Fuzz 率先触发 [[26]](https://pkg.go.dev/vuln/GO-2021-0242)。
+- **`archive/zip` 畸形归档致命崩溃（CVE-2021-39293，2021 年 9 月随 Go 1.16.8 / 1.17.1 修复；漏洞库条目 GO-2022-0273 于 2022 年 5 月收录）**：前序漏洞（CVE-2021-33196）不完整修复后，OSS-Fuzz 沿新边继续变异，再次在 `zip.NewReader`/`OpenReader` 触发 panic 或不可 `recover` 的致命错误 [[25]](https://pkg.go.dev/vuln/GO-2022-0273)。
+- **`math/big` 超大指数崩溃（CVE-2021-33198，2021 年 6 月随 Go 1.15.13 / 1.16.5 修复；漏洞库条目 GO-2021-0242 于 2022 年 2 月收录）**：`big.Rat.SetString` 与 `UnmarshalText` 处理超大指数文本时触发未保护的巨量分配与 fatal error，同样由 OSS-Fuzz 率先触发 [[26]](https://pkg.go.dev/vuln/GO-2021-0242)。
 
 这说明面向不可信输入的解析与编解码函数单靠手写单测难以守住深层边界，将 `FuzzXxx` 固化进日常回归并持续喂养语料才能把致命崩溃拦截在上线前。
 
@@ -457,7 +457,7 @@ Go 1.19 之前，高并发网络服务与标准库自身在跑 `go test -race` �
 
 [17] The Go Authors. benchstat command documentation (golang.org/x/perf) (2026) [https://pkg.go.dev/golang.org/x/perf/cmd/benchstat](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat)
 
-[18] Katie Hockman (The Go Blog). Fuzzing is Beta Ready (2021) [https://go.dev/blog/fuzz-beta](https://go.dev/blog/fuzz-beta)
+[18] Katie Hockman, Jay Conrod (The Go Blog). Fuzzing is Beta Ready (2021) [https://go.dev/blog/fuzz-beta](https://go.dev/blog/fuzz-beta)
 
 [19] The Go Authors. Go Fuzzing Documentation (2026) [https://go.dev/security/fuzz/](https://go.dev/security/fuzz/)
 
@@ -467,7 +467,7 @@ Go 1.19 之前，高并发网络服务与标准库自身在跑 `go test -race` �
 
 [22] Milind Chabbi, Murali Krishna Ramanathan (Uber Technologies / PLDI '22). A Study of Real-World Data Races in Golang (2022) [https://arxiv.org/abs/2204.00764](https://arxiv.org/abs/2204.00764)
 
-[23] The Go Authors (Go Issue #38184). net: failure with "limit on 8128 simultaneously alive goroutines is exceeded" on darwin-amd64-race builder (2022) [https://github.com/golang/go/issues/38184](https://github.com/golang/go/issues/38184)
+[23] Bryan C. Mills et al. (Go Issue #38184). net: failure with "limit on … simultaneously alive goroutines is exceeded" on darwin-amd64-race builder (2020–2022) [https://github.com/golang/go/issues/38184](https://github.com/golang/go/issues/38184)
 
 [24] Go Vulnerability Database. GO-2022-1037 (CVE-2022-2879): Unbounded header allocation in archive/tar (2022) [https://pkg.go.dev/vuln/GO-2022-1037](https://pkg.go.dev/vuln/GO-2022-1037)
 

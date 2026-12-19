@@ -18,7 +18,7 @@
 - **`make` 与 `new` 的栈边界在 Go 1.25–1.26 两次前移**：`make` 返回引用头，`new(T)` 返回清零 `*T`（零大小逃逸走 `&runtime.zerobase`，1.817 ns / 0 B） [[22]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/walk/builtin.go)。Go 1.25 为未逃逸变长 `make([]T, len, cap)` 引入 32 B 投机栈缓冲 [[10]](https://go.dev/doc/go1.25)[[12]](https://go.dev/blog/allocation-optimizations)——实测 `make([]int64, 4)`（32 B）1.780 ns（0 B），增至 5 项（40 B）跌回堆分配 10.95 ns（48 B，慢 6.15×）；Go 1.26 再添 `append` 栈缓冲、`runtime.move2heap` 与 `new(expr)`（逃逸 `*int64` 6.360 ns / 8 B） [[11]](https://go.dev/doc/go1.26)[[23]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/noder/reader.go)。
 - **脱糖盲区曾酿成百万级证书吊销与 FFI 悬垂指针**：2020 年 2 月 Let's Encrypt Boulder 的 `authzModelMapToPB` 拷贝了 `kCopy := k` 却传 `&v` 给 `modelToAuthzPB`，牵连约 2.6%（约 300 万张）活跃证书、合规截止前吊销 1,706,950 张 [[26]](https://community.letsencrypt.org/t/2020-02-29-caa-rechecking-bug/114591)[[27]](https://github.com/letsencrypt/boulder/pull/4690)；Go 1.25 投机栈分配则揭露 `x/sys/windows` `ToAbsolute` 悬垂指针（`go#73199`） [[14]](https://github.com/golang/go/issues/73199)。
 
-沿着本书「结构、时序、成本、演进」四个维度，本篇剖析语言控制流与构造原语的编译脱糖：结构维度拆解 `walkRange`、`rangefunc` 状态机、`scase`/`order` 栈布局与 `make`/`new`；时序维度追踪前端重写、`loopvar`、逃逸分析、`walk` 与 `selectgo` 三趟流转；成本维度量化 512 B 拷贝、推/拉迭代器、`reflect.Select` 与 32 B 栈门槛；演进维度贯通 Go 1.0 至 Go 1.26（源码地图对照截至 Go 1.14 的《Go 语言设计与实现》 [[29]](https://draven.co/golang/) 与持续更新至 Go 1.26 的《Go 语言底层原理剖析》 [[30]](https://golang.design/under-the-hood/)，数据均核验至 Go 1.26.1）。前端见 [GS-01](./01-compile-frontend.md)，逃逸见 [GS-03](./03-escape-analysis.md)，切片见 [GS-05](./05-array-slice-string.md)，Map 见 [GS-06](./06-map-swisstable.md)，`hchan` 见 [GS-13](./13-channel.md)。
+沿着本书「结构、时序、成本、演进」四个维度，本篇剖析语言控制流与构造原语的编译脱糖：结构维度拆解 `walkRange`、`rangefunc` 状态机、`scase`/`order` 栈布局与 `make`/`new`；时序维度追踪前端重写、`loopvar`、逃逸分析、`walk` 与 `selectgo` 三趟流转；成本维度量化 512 B 拷贝、推/拉迭代器、`reflect.Select` 与 32 B 栈门槛；演进维度贯通 Go 1.0 至 Go 1.26（源码地图对照截至 Go 1.14 的《Go 语言设计与实现》 [[29]](https://draven.co/golang/) 与持续更新至 Go 1.26 的《Go 语言原本》 [[30]](https://golang.design/under-the-hood/)，数据均核验至 Go 1.26.1）。前端见 [GS-01](./01-compile-frontend.md)，逃逸见 [GS-03](./03-escape-analysis.md)，切片见 [GS-05](./05-array-slice-string.md)，Map 见 [GS-06](./06-map-swisstable.md)，`hchan` 见 [GS-13](./13-channel.md)。
 
 ![四次脱糖升级改写循环、迭代与分配成本](assets/09-for-range-select/fig-01.svg)
 
@@ -62,7 +62,7 @@ for hv1 := 0; hv1 < hn; hv1++ {
 ```
 
 3. **Map**：栈上预分配迭代器 `hit`，走 `mapIterStart` / `mapIterNext`（见 [GS-06](./06-map-swisstable.md)）。
-4. **Channel**：拆成 `hv1, hb = <-ha` 循环，赋给 `v1` 后体尾补 `hv1 = nil`，修复 `go#15281` 下阻塞期钉住上轮大对象 [[15]](https://github.com/golang/go/issues/15281)。
+4. **Channel**：拆成 `hv1, hb = <-ha` 循环，赋给 `v1` 后体尾将 `hv1` 置零（IR 调用 `ir.NewAssignStmt(pos, hv1, nil)`，对任意元素类型清零而非仅限于指针置 `nil`），修复 `go#15281` 下阻塞期钉住上轮大对象 [[15]](https://github.com/golang/go/issues/15281)。
 5. **String**：按 UTF-8 码点迭代；先读首字节走 ASCII 快路径 `hv2 <= 127`（`utf8.RuneSelf - 1`）直接 `hv1++`，多字节或非法字节调 `runtime.decoderune`（非法产出 `U+FFFD` 进 1 字节）。
 
 ### 1.2 算例一：切片长度快照、共享底层数组 `append` 副作用与 512 B 拷贝成本
@@ -349,7 +349,7 @@ func authzModelMapToPB(m map[string]authzModel) (*sapb.Authorizations, error) {
 ### 【公开事故】Go 1.25 变长 `make` 栈分配暴露 Windows 安全描述符悬垂指针（`go#73199`）与通道迭代内存滞留（`go#15281`）
 
 - **案例 A：`golang/go#73199`（2025 年 4 月，投机上栈揭露 `unsafe.Pointer` 悬垂指针）**：Go 1.25 合入 `CL 653856`（变长 `make` 32 B 栈分配）后，Windows 下 `x/sys/windows.TestBuildSecurityDescriptor` 立即失败 [[10]](https://go.dev/doc/go1.25)[[14]](https://github.com/golang/go/issues/73199)。`(*SECURITY_DESCRIPTOR).ToAbsolute` 把 `make` 缓冲传给 `MakeAbsoluteSD`，OS 写入指向这些缓冲的裸指针；Go 1.24 前靠变长 `make` 落堆侥幸未崩，Go 1.25 上栈后函数一返回即成栈悬垂指针。Go 1.25/1.26 发布说明因此给出 `bisect -compile=variablemake` 与 `-gcflags=all=-d=variablemakehash=n` 排查开关 [[11]](https://go.dev/doc/go1.26)，编译器也为栈缓冲包入 `_ [0]uintptr` 对齐填充。
-- **案例 B：`golang/go#15281`（通道迭代阻塞期钉住上轮大对象）**：早期 `walkRange` 未清零 `for msg := range ch` 隐藏变量 `hv1`，导致长间隔消费大消息时上轮指针在阻塞期占据活堆，直至体尾补入 `hv1 = nil` 消除 [[15]](https://github.com/golang/go/issues/15281)。
+- **案例 B：`golang/go#15281`（通道迭代阻塞期钉住上轮大对象）**：早期 `walkRange` 未清零 `for msg := range ch` 隐藏变量 `hv1`，导致长间隔消费大消息时上轮值在阻塞期占据活堆，直至体尾补入 `hv1` 零值清零（IR `NewAssignStmt(..., hv1, nil)`）消除 [[15]](https://github.com/golang/go/issues/15281)。
 
 另外，Kubernetes 升级 Go 1.8 因共享空闲 `Shutdown` 通道在 64 核 `select` 下慢 46.9×（`k8s#45216`/`go#20351`）已归属 [GS-13](./13-channel.md) 第 5 章完整复盘，本篇不重复展开。
 
@@ -434,7 +434,7 @@ func authzModelMapToPB(m map[string]authzModel) (*sapb.Authorizations, error) {
 
 [14] Go Contributors. golang/go#73199: x/sys/windows ToAbsolute dangling pointers exposed by CL 653856 (2025) [https://github.com/golang/go/issues/73199](https://github.com/golang/go/issues/73199)
 
-[15] Josh Bleecher Snyder. golang/go#15281: cmd/compile: range chan loop retains previously received value while blocked (2016) [https://github.com/golang/go/issues/15281](https://github.com/golang/go/issues/15281)
+[15] Russ Cox. golang/go#15281: cmd/compile: range chan loop retains previously received value while blocked (2016) [https://github.com/golang/go/issues/15281](https://github.com/golang/go/issues/15281)
 
 [16] Go Contributors. golang/go#52637: proposal: Go 2: hierarchical select (2022) [https://github.com/golang/go/issues/52637](https://github.com/golang/go/issues/52637)
 
@@ -464,7 +464,7 @@ func authzModelMapToPB(m map[string]authzModel) (*sapb.Authorizations, error) {
 
 [29] draveness. Go 语言设计与实现（截至 Go 1.14，[books] 源码地图） (2020) [https://draven.co/golang/](https://draven.co/golang/)
 
-[30] Changkun Ou (golang.design). Go 语言原本 / Go 语言底层原理剖析（持续更新至 Go 1.26，[books] 源码地图） (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
+[30] Changkun Ou (golang.design). Go 语言原本 / Go: Under the Hood（持续更新至 Go 1.26，[books] 源码地图） (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
 
 ---
 

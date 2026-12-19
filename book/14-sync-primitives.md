@@ -18,7 +18,7 @@
 - **`sync.Pool` 用 128 B 填充每 P 池加 `victim` 平滑跨 GC，但大缓冲不设上限会钉死堆**：Go 1.13 引入 `poolChain` 无锁双端队列（初始 8 槽倍增至 $`2^{30}`$）与 `victim` 过渡池，将闲置寿命延至两轮 GC、稳态活跃集降至 0 alloc/op [[7]](https://go.dev/doc/go1.13)[[19]](https://github.com/golang/go/blob/master/src/sync/pool.go)[[20]](https://github.com/golang/go/blob/master/src/sync/poolqueue.go)。但 `#23199` 显示 10 个 256 MiB 缓冲不设上限会在 1 KiB 请求下钉死 2.5 GiB 约 35 轮 GC，标准库 `fmt` 通过 64 KiB 容量熔断将残留池顶压低 4,096× [[25]](https://github.com/golang/go/issues/23199)。
 - **线上锁排障以 Go 1.22 按等待数缩放的 Mutex Profile 为首选入口**：Go 1.22 在 `semrelease1` 用梯形近似 $`\Delta t = \Delta t_0 + \frac{\Delta t_{\text{tail}} + \Delta t_0}{2} \cdot W`$ 放大等待队列延迟（100 协程等 10 ms 记为 1 s），并首次覆盖运行时内部锁（Go 1.24 换为 `spinbitmutex`） [[12]](https://go.dev/doc/go1.22)[[13]](https://go.dev/doc/go1.24)。
 
-沿着本书「结构、时序、成本、演进」四维，本篇落在并发协调与临时对象复用层：结构维度剖析 `Mutex`/`RWMutex`/`WaitGroup`/`Once`/`Pool` 与 `semTable` Treap；时序维度追踪正常抢锁与 `goyield` 饥饿交接、读写锁阻塞及 `poolCleanup` 轮转；成本维度量化 N=1/4/64 扩展曲线、`#33747` 65 µs 坍塌与 `Pool` 跨 GC 分配率；演进维度串起 Go 1.3 至 Go 1.25 的四代改造（参考地图 draveness《Go 语言设计与实现》截止 Go 1.14 [[29]](https://draven.co/golang/docs/part3-runtime/ch06-concurrency/golang-sync-primitives/) 与 golang.design《Go 语言底层原理剖析》更新至 Go 1.26 [[30]](https://golang.design/under-the-hood/)，细节均以 Go 1.26 源码核实）。边界上，`sync.Map` 归 [GS-06](./06-map-swisstable.md)，`-race` 内存模型检测与 `synctest` 归 [GS-22](./22-race-perf-testing.md)，GMP 归 [GS-11](./11-gmp-scheduler.md)，`channel` 归 [GS-13](./13-channel.md)，`timer`/`context` 归 [GS-15](./15-timer-context.md)。
+沿着本书「结构、时序、成本、演进」四维，本篇落在并发协调与临时对象复用层：结构维度剖析 `Mutex`/`RWMutex`/`WaitGroup`/`Once`/`Pool` 与 `semTable` Treap；时序维度追踪正常抢锁与 `goyield` 饥饿交接、读写锁阻塞及 `poolCleanup` 轮转；成本维度量化 N=1/4/64 扩展曲线、`#33747` 65 µs 坍塌与 `Pool` 跨 GC 分配率；演进维度串起 Go 1.3 至 Go 1.25 的四代改造（参考地图 draveness《Go 语言设计与实现》截止 Go 1.14 [[29]](https://draven.co/golang/docs/part3-runtime/ch06-concurrency/golang-sync-primitives/) 与 golang.design《Go 语言原本》更新至 Go 1.26 [[30]](https://golang.design/under-the-hood/)，细节均以 Go 1.26 源码核实）。边界上，`sync.Map` 归 [GS-06](./06-map-swisstable.md)，`-race` 内存模型检测与 `synctest` 归 [GS-22](./22-race-perf-testing.md)，GMP 归 [GS-11](./11-gmp-scheduler.md)，`channel` 归 [GS-13](./13-channel.md)，`timer`/`context` 归 [GS-15](./15-timer-context.md)。
 
 ![Go 同步原语四代演进：先治饥饿再补平滑复用](assets/14-sync-primitives/fig-01.svg)
 
@@ -102,7 +102,7 @@ type semTable [semTabSize]struct {
 
 - **251 质数分片与缓存行填充**：`rootFor(addr)` 按 `(uintptr(addr) >> 3) % 251` 散列（独立锁碰撞概率 0.40%），每桶按 `cpu.CacheLinePadSize` 填充（amd64 64 B 共 16,064 B / 15.7 KiB；arm64 128 B 共 32,128 B / 31.4 KiB），消除桶间伪共享。
 - **Treap 平衡树 + O(1) 同址链表**：2016 年 11 月 `golang/go#17953` 暴露单层链表在两把高竞争锁相隔 251 槽碰撞时，数秒程序退化到超 4 分钟 [[24]](https://github.com/golang/go/issues/17953)。运行时随后改用 Aragon 与 Seidel（FOCS 1989）的 Treap 按不同 `addr` 做到 `O(log n)` 查找 [[2]](https://doi.org/10.1109/SFCS.1989.63531)，同址等待者则借 `waitlink`/`waittail` 串成内层链表，尾部 FIFO、头部 LIFO 与出队均为 `O(1)`。
-- **Go 1.14 `handoff` 直让 P**：Go 1.9–1.13 饥饿模式唤醒队首后解锁者继续占着 P，造成 `#33747` 中 60–70 µs 交接延迟 [[26]](https://github.com/golang/go/issues/33747)。Go 1.14（CL 200577）在 `semrelease1` 中对 `handoff && cansemacquire(addr)` 置 `s.ticket = 1` 并立即调用 `goyield()`——将当前协程放回本地 `runq`（而非全局队列）并立刻切跑 `runnext` 里的队首协程 [[8]](https://go.dev/doc/go1.14)。Go 1.24 则将保护 `semaRoot` 的运行时内部锁换为 `spinbitmutex`（可用 `GOEXPERIMENT=nospinbitmutex` 对照） [[13]](https://go.dev/doc/go1.24)。
+- **Go 1.14 `handoff` 直让 P**：Go 1.9–1.13 饥饿模式唤醒队首后解锁者继续占着 P，造成 `#33747` 中 60–70 µs 交接延迟 [[26]](https://github.com/golang/go/issues/33747)。Go 1.14（CL 200577）在 `semrelease1` 中对 `handoff && cansemacquire(addr)` 置 `s.ticket = 1` 并立即调用 `goyield()`——将当前协程放回本地 `runq`（而非全局队列）并立刻切跑 `runnext` 里的队首协程 [[8]](https://go.dev/doc/go1.14)。Go 1.24 则将保护 `semaRoot` 的运行时内部锁换为 `spinbitmutex`（仅 Go 1.24 提供 `GOEXPERIMENT=nospinbitmutex` 对照，Go 1.25 起已固化移除） [[13]](https://go.dev/doc/go1.24)。
 
 ![新来协程抢锁逼出饥饿，1.0 ms 后切 goyield 交接](assets/14-sync-primitives/fig-04.svg)
 
@@ -354,7 +354,7 @@ Trace 查明根因：一旦单协程等待跨过 1.0 ms 进入饥饿模式，`se
 
 - [ ] **采集 Mutex Profile 定位热点持锁栈**：设 `runtime.SetMutexProfileFraction(10)`（排障短窗可设 `1`），跑 `go tool pprof -top -sample_index=delay 'http://127.0.0.1:6060/debug/pprof/mutex'`。Go 1.22+ 已按等待数缩放；单把业务锁 `delay` 占总 CPU 超 10% 时优先缩临界区或按 key 分片。
 - [ ] **对照 Block Profile 区分持锁者与等待者**：设 `runtime.SetBlockProfileRate(10000)`（10 µs 精度）采 `/debug/pprof/block`。`mutex` 归因到 `Unlock()` 栈，`block` 归因到 `Lock()`/`Wait()` 栈；若 `block` 高而 `mutex` 低，转查 channel 或 `WaitGroup`。
-- [ ] **核查 Go 1.22+ 运行时内部锁竞争占比**：在 `pprof/mutex` 检索 `runtime._LostContendedRuntimeLock` [[12]](https://go.dev/doc/go1.22)。占比超 15% 时排查高频分配或 `semaRoot` 竞争；Go 1.24+ 若遇高竞争回归，可用 `GOEXPERIMENT=nospinbitmutex` 对照 [[13]](https://go.dev/doc/go1.24)。
+- [ ] **核查 Go 1.22+ 运行时内部锁竞争占比**：在 `pprof/mutex` 中检查运行时内部锁占比——Go 1.22 汇总记在 `runtime._LostContendedRuntimeLock` [[12]](https://go.dev/doc/go1.22)，Go 1.25+ 则直接归因到真实解锁临界区栈（如 `runtime.unlock` / `runtime.semrelease1`） [[14]](https://go.dev/doc/go1.25)。占比超 15% 时排查高频分配或 `semaRoot` 竞争；仅 Go 1.24 可用 `GOEXPERIMENT=nospinbitmutex` 对照（Go 1.25 起已固化移除） [[13]](https://go.dev/doc/go1.24)。
 - [ ] **采 5 秒 Execution Trace 识别 Mutex 饥饿交接**：执行 `curl -s 'http://127.0.0.1:6060/debug/pprof/trace?seconds=5' -o trace.out && go tool trace trace.out` 查 Synchronization blocking profile。单次 `Mutex.Lock` 等待超 1.0 ms 且呈连续串联条带即已进饥饿模式；仍跑在 Go 1.13 及以前（60–70 µs 交接）立即规划升至 Go 1.14+。
 - [ ] **排查 `RWMutex` 延迟死锁与递归 `RLock`**：请求卡死且协程数爬升时抓 `/debug/pprof/goroutine?debug=2`，搜 `sync.runtime_SemacquireRWMutexR` 与 `sync.runtime_SemacquireRWMutex`。若 1 条长期停在 `Lock` 的写者压住成片 `RLock` 读者，核查漏写 `defer RUnlock()` 或持读锁调用回调。
 - [ ] **清除持锁期间的 I/O 与阻塞调用**：沿 `pprof/mutex` 热点 `Unlock` 上游栈逐行核对，凡持锁做 RPC、DB、磁盘 I/O 或 `time.Sleep`，均改为「持锁拷贝最小快照 → 解锁做 I/O → 必要时再锁回写」。
@@ -447,7 +447,7 @@ Trace 查明根因：一旦单协程等待跨过 1.0 ms 进入饥饿模式，`se
 
 [29] Draveness. Go 语言设计与实现：同步原语与锁 [books] (2020) [https://draven.co/golang/docs/part3-runtime/ch06-concurrency/golang-sync-primitives/](https://draven.co/golang/docs/part3-runtime/ch06-concurrency/golang-sync-primitives/)
 
-[30] Changkun Ou et al. (golang.design). Go 语言底层原理剖析（Go 语言原本） [books] (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
+[30] Changkun Ou et al. (golang.design). Go 语言原本 [books] (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
 
 ---
 

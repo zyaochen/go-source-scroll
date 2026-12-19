@@ -18,7 +18,7 @@
 - **Go 1.21–1.25 三连升级让 Execution Trace 从离线重工具变成常驻飞行记录器**：Go 1.21 借帧指针回溯把 CPU 开销从 10–20% 压到 1–2%（最高降 10×） [[6]](https://go.dev/doc/go1.21)[[15]](https://go.dev/blog/execution-traces-2024)；Go 1.22 Trace v2 以每 M 64 KiB 双缓冲（128 KiB/M）和每秒 1 次无全局 STW 的 `traceAdvance` 切出自包含分代流 [[7]](https://go.dev/doc/go1.22)[[23]](https://github.com/golang/go/blob/master/src/runtime/trace.go)；Go 1.25 `trace.FlightRecorder` 默认以 10 s / 10 MiB 内存环滚动留存（`MaxBytes` 优先于 `MinAge`），异常瞬间 `WriteTo` 导出完整现场 [[8]](https://go.dev/doc/go1.25)[[16]](https://go.dev/blog/flight-recorder)[[24]](https://github.com/golang/go/blob/master/src/runtime/trace/flightrecorder.go)。
 - **区分 GC STW、非 GC STW、Mark Assist 与 Sched Latency 是线上排障的分水岭**：在 30 秒追踪算例中，32 次 STW 总时长仅 6.24 ms（占墙钟 0.021%），同一时间窗内 48.0 ms 的请求 P99 却有 50.6% 耗在 Mark Assist（24.3 ms）、38.5% 耗在 `_Grunnable` 调度排队（18.5 ms），STW 最大单次仅占 2.5%（1.2 ms）。
 
-沿着本书「结构、时序、成本、演进」四个维度，本篇落在工具链与运行时观测层：结构维度解剖 `consistentHeapStats`、`timeHistogram`、`memRecord` 三轮环形槽与 `traceBuf[gen%2]` 双缓冲；时序维度追踪 `GoUnblock` → `Sched Latency` → `GoStart` → `Mark Assist` → `STW` 在同一时间轴上的交错；成本维度量化泊松还原倍率、百万协程采栈停顿、30 秒追踪 STW 分布与飞行记录器内存预算；演进维度把 Go 1.0 到 Go 1.26 的指标、剖析与追踪换代串成连续因果链。本篇以两本公开源码解读书的调试与工具链章节为地图 [[31]](https://draven.co/golang/)[[32]](https://golang.design/under-the-hood/)（前者 Go 1.14 口径、后者 Go 1.26 口径），所有常量与源码均对照 Go 1.26 运行时一手复核。性能分析方法学与分布式观测体系见兄弟书 [SRE-Observability](https://zyaochen.github.io/sre-observability/) 与 [SRE-System](https://zyaochen.github.io/sre-system/)，本篇只聚焦 Go 原生工具链与运行时命令能直接读出什么。
+沿着本书「结构、时序、成本、演进」四个维度，本篇落在工具链与运行时观测层：结构维度解剖 `consistentHeapStats`、`timeHistogram`、`memRecord` 三轮环形槽与 `traceBuf[gen%2]` 双缓冲；时序维度追踪 `GoUnblock` → `Sched Latency` → `GoStart` → `Mark Assist` → `STW` 在同一时间轴上的交错；成本维度量化泊松还原倍率、百万协程采栈停顿、30 秒追踪 STW 分布与飞行记录器内存预算；演进维度把 Go 1.0 到 Go 1.26 的指标、剖析与追踪换代串成连续因果链。两本公开源码解读书 [[31]](https://draven.co/golang/)[[32]](https://golang.design/under-the-hood/) 作为最厚地图，所有常量与源码均对照 Go 1.26 一手复核。分布式观测体系见兄弟书 [SRE-Observability](https://zyaochen.github.io/sre-observability/)，本篇只谈 Go 原生工具链。
 
 ![Go 观测演进：零 STW 指标与常驻飞行记录器](assets/20-runtime-metrics-trace/fig-01.svg)
 
@@ -88,7 +88,7 @@ func readMetrics(samplesp unsafe.Pointer, len int, cap int) {
 
 直方图指标则由 `src/runtime/histogram.go` 的 `timeHistogram` 支撑，采用指数主桶加线性子桶的 HDR（High Dynamic Range）结构，记录耗时全程仅需单条 `atomic.Uint64.Add(1)`，无锁、零分配、零 STW [[5]](https://go.dev/doc/go1.20)。Go 1.20 之后该结构收紧子桶位宽以大幅缩减内存占用，在 Go 1.26 中各参数由 `calc/20.py` 精确复算如下：
 
-- 主桶范围：`timeHistMinBucketBits = 9`（下限 $`2^9 = 512\text{ ns}`$，首档子桶步长 128 ns）到 `timeHistMaxBucketBits = 48`（不含上界，溢出阈值 $`2^{47}\text{ ns} \approx 1.63\text{ 天}`$），共 $`48 - 9 + 1 = 40`$ 个主桶；
+- 主桶范围：`timeHistMinBucketBits = 9`（第 0 档线性覆盖 0–256 ns、子桶步长 $`2^{9-1-2} = 64\text{ ns}`$，首个指数主桶起点为 $`2^8 = 256\text{ ns}`$）到 `timeHistMaxBucketBits = 48`（不含上界，溢出阈值 $`2^{47}\text{ ns} \approx 1.63\text{ 天}`$），共 $`48 - 9 + 1 = 40`$ 个主桶；
 - 子桶精度：`timeHistSubBucketBits = 2`，每个 2 次幂主桶均分为 4 个线性子桶，最大相对桶宽为 $`1 / 4 = 25.0\%`$；
 - 总槽位与内存：`40 × 4 + 2`（含 1 个负值下溢桶与 1 个超 1.63 天上溢桶）= 162 个计数槽（`Float64Histogram.Counts` 长度 162、`Buckets` 边界长度 163），每个 `timeHistogram` 仅占 $`162 \times 8 = 1{,}296\text{ B}`$。
 
@@ -266,7 +266,7 @@ if err := fr.Start(); err != nil {
 }
 defer fr.Stop()
 
-// 在请求中间件中检测到慢请求时按需快照（并发安全，内部持有 writing sync.Mutex）
+// 在请求中间件中检测到慢请求时按需快照（并发防重入，内部以 writing.TryLock() 拒绝并发写并返回错误）
 if elapsed > 100*time.Millisecond {
     f, err := os.Create("slow-req.trace")
     if err == nil {
@@ -381,7 +381,7 @@ Go 官方诊断指南把 `runtime/metrics`、`pprof` 与 `runtime/trace` 明确�
 
 在 `runtime/metrics` 出现之前的整整十年里，Prometheus Go 客户端 `client_golang` 的默认 `GoCollector` 每次被抓取都会调用 `runtime.ReadMemStats` 导出 `go_memstats_*` 指标 [[28]](https://github.com/prometheus/client_golang/issues/842)。这一模式的代价在两类公开记录中被清晰量化：
 
-- **监控轮询干扰 GC Pacer（`golang/go#50592`，2022 年 1 月）**：开发者在 Go 1.16.8 上构造了 50 MiB 活堆基线、循环分配 1 MiB 并紧跟 `runtime.ReadMemStats` 的最小复现，证实频繁的 `stopTheWorld(stwReadMemStats)` 停顿会打断并拖慢后台 `gcMarkWorker`（Dedicated 模式）启动执行，导致实际活堆 `heap_live` 持续冲破 `next_gc` 触发线 [[26]](https://github.com/golang/go/issues/50592)。
+- **极端轮询下对 GC Pacer 的潜在干扰（`golang/go#50592`，2022 年 1 月，合成复现）**：开发者在 Go 1.16.8 上构造了 50 MiB 活堆基线、每分配 1 MiB 就紧跟一次 `runtime.ReadMemStats` 的极端循环复现，观测到 `heap_live` 小幅超过 `next_gc`（如 108/111 MB vs 106 MB goal）；Go 运行时维护者 Michael Knyszek 回复指出 `next_gc` 本身是软目标、该 `gctrace` 属合理范围，并推测高频 STW 打断后台标记工作协程会增加轻微超调概率，建议改用零 STW 的 `runtime/metrics` [[26]](https://github.com/golang/go/issues/50592)。
 - **生态级迁移至零 STW `runtime/metrics`（`prometheus/client_golang#842`，2021 年 3 月起）**：Go 运行时维护者 Michael Knyszek 直接向 Prometheus 社区提交 `#842`，提议在 Go 1.16+ 上以 `runtime/metrics` 重写 `GoCollector`，消除 `ReadMemStats` 带来的全进程 STW 延迟与吞吐干扰，同时通过将 `/` 与 `:` 替换为 `_` 自动透出运行时持续新增的直方图与调度指标，并兼容映射既有 `go_memstats_*` 名称 [[28]](https://github.com/prometheus/client_golang/issues/842)。
 
 这一迁移之后，生产服务若仍看到 `/sched/pauses/total/other:seconds` 周期性抬升，排查重点应立刻转向老旧 SDK、自定义健康检查或暴露 `expvar` 的遗留代码里是否还残留 `runtime.ReadMemStats` 调用。
@@ -466,7 +466,7 @@ Go 官方诊断指南把 `runtime/metrics`、`pprof` 与 `runtime/trace` 明确�
 
 [10] The Go Authors. Go Diagnostics Guide (2026) [https://go.dev/doc/diagnostics](https://go.dev/doc/diagnostics)
 
-[11] Russ Cox, Shenghou Ma (The Go Blog). Profiling Go Programs (2013) [https://go.dev/blog/pprof](https://go.dev/blog/pprof)
+[11] Russ Cox, Shenghou Ma (The Go Blog). Profiling Go Programs (2011, updated 2013) [https://go.dev/blog/pprof](https://go.dev/blog/pprof)
 
 [12] The Go Authors. Package runtime/pprof Documentation (2026) [https://pkg.go.dev/runtime/pprof](https://pkg.go.dev/runtime/pprof)
 

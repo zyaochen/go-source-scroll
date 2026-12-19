@@ -17,7 +17,7 @@
       "era": "Go 1.18 → 1.21",
       "title": "泛型令编译慢约 15%",
       "problem": "新 types2 类型检查与泛型实例化推高前端耗时",
-      "breakthrough": "1.20 Unified IR 追回最高 10%；1.21 编译器自用 PGO 再快 6%",
+      "breakthrough": "1.20 编译器优化追回最高 10%；1.21 编译器自用 PGO 再快 6%",
       "new_pain": "大仓库启用 PGO 时逐包解析原始 pprof 拖慢构建",
       "tone": "blue"
     },

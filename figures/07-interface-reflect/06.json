@@ -26,5 +26,5 @@
   "callouts": [
     {"node": "reflect", "t": 9.2, "text": "1,000 万次调用：接口 21.0 ms (0 MiB) vs Method(0).Call 1,120.0 ms (381.5 MiB / 3 allocs)，慢 53.3 倍。", "side": "bottom", "tone": "red"}
   ],
-  "note": "来源：reflect/value.go@go1.26.1（Value.call 第 420–640 行）与 calc/07.py"
+  "note": "来源：reflect/value.go@go1.26.1（Value.call 第 390–675 行）与 calc/07.py"
 }

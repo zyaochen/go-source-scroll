@@ -297,7 +297,7 @@ func (v Value) SetInt(x int64) {
 
 ### 3.3 `reflect.Value.Method.Call` vs 直接调用：ABI 拼帧与链接器 DCE 杀手
 
-直接调用与接口方法调用在 Go 1.17 寄存器 ABI（见 [GS-02](./02-call-convention.md)）下，只需把参数塞进通用寄存器然后 `CALL` 目标代码地址（直接调用内联后约 0.33 ns，非内联 1.80 ns，接口 `tab.Fun[0]` 2.10 ns，均零分配）。而 `reflect.Value.Method(i).Call(in)` 走的是 `reflect/value.go` 第 366–640 行长达两百余行的运行时拼帧流水线 [[19]](https://github.com/golang/go/blob/go1.26.1/src/reflect/value.go)：
+直接调用与接口方法调用在 Go 1.17 寄存器 ABI（见 [GS-02](./02-call-convention.md)）下，只需把参数塞进通用寄存器然后 `CALL` 目标代码地址（直接调用内联后约 0.33 ns，非内联 1.80 ns，接口 `tab.Fun[0]` 2.10 ns，均零分配）。而 `reflect.Value.Method(i).Call(in)` 走的是 `reflect/value.go` 第 366–675 行（核心 `Value.call` 为第 390–675 行）长达近三百行的运行时拼帧流水线 [[19]](https://github.com/golang/go/blob/go1.26.1/src/reflect/value.go)：
 
 1. **前置反射句柄构造与校验**：`v.Method(i)` 将索引编码进 `flag` 高位返回方法值句柄；若改用 `v.MethodByName(name)`，还需在类型方法表上做二分/线性名称搜索并额外分配查找元数据。进入 `call()` 后，循环校验参数个数、是否零 `Value`、逐参数检查 `xt.AssignableTo(targ)` 并处理可变参 `MakeSlice`。
 2. **查询 `funcLayout` 与准备 `abi.RegArgs`**：调用 `funcLayout(t, rcvrtype)` 从全局缓存查出该函数签名的栈帧布局描述符 `frametype`、`sync.Pool` 帧池 `framePool` 以及寄存器分配步骤表 `abid`。

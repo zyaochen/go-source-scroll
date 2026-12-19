@@ -141,7 +141,7 @@ Go 1.25 采用「每 P 本地无锁队列 + 全局加锁队列」二层拓扑，
 1. **优先抢占 `runnext`**：用 CAS 将 `gp` 写入 `pp.runnext`；若原槽为空直接返回，若原槽已有 `oldnext` 则将其顶出压入 `pp.runq` 尾部。
 2. **时间片继承换局部性**：在「发 channel → 立刻阻塞等回包」的通信模式下，被唤醒协程大概率立刻读取尚在当前核 L1 缓存里的数据。放进 `runnext` 并在 `runqget()` 时置 `inheritTime = true`（继承当前时间片余量），能把乒乓协作的协程组打包连续跑完，免去排到 256 槽队尾的长尾等待 [[10]](https://github.com/golang/go/blob/release-branch.go1.25/src/runtime/runtime2.go)。
 3. **单写多读无锁环缓冲**：仅属主 P 经 `StoreRel` 写 `runqtail`，属主消费 `runqget` 与远端窃取 `runqgrab` 经 `LoadAcq` + `CasRel` 推进 `runqhead`。这套源自 Chase-Lev 无锁双端队列思想的设计让本地入队通常连 CAS 都省掉 [[2]](https://doi.org/10.1145/1073970.1073974)。
-4. **满 256 槽溢写 `runqputslow`**：当 `t - h == 256`，慢路径先用一次 `CasRel(&pp.runqhead, h, h+128)` 摘出环缓冲前半段（槽位 `0..127` 共 128 个 G），拼上新来的 `gp` 经 `schedlink` 串成长度 129 的链表，仅抢一次 `sched.lock` 批量挂入全局队列 `sched.runq`，本地留下后半段（槽位 `128..255` 共 128 个 G）继续无锁运行。
+4. **满 256 槽溢写 `runqputslow`**：当 `t - h == 256`，慢路径先按 `(h+i)%256` 摘出环缓冲逻辑前半段（从 `runqhead` 起的 128 个 G）并用一次 `CasRel(&pp.runqhead, h, h+128)` 提交消费，拼上新来的 `gp` 经 `schedlink` 串成长度 129 的链表，仅抢一次 `sched.lock` 批量挂入全局队列 `sched.runq`，本地留下逻辑后半段 128 个 G 继续无锁运行。
 
 ![本地 256 槽环缓冲与 runnext 溢满时一次搬 129 个 G](assets/11-gmp-scheduler/fig-04.svg)
 
@@ -308,7 +308,7 @@ func adjustCgroupGOMAXPROCS(procs int32, cpu cgroup.CPU) int32 {
 | 0.5 核 / 8 核宿主机 | 8 (16.0×) | 6.2 ms / 93.8 ms | 1 | 2 | 25.0 ms / 75.0 ms |
 | 1.0 核 / 8 核宿主机 | 8 (8.0×) | 12.5 ms / 87.5 ms | 1 | 2 | 50.0 ms / 50.0 ms |
 | 1.5 核 / 8 核宿主机 | 8 (5.3×) | 18.8 ms / 81.2 ms | 1 | 2 | 75.0 ms / 25.0 ms |
-| 1.94 核 / 16 核宿主机 (Grab) | 16 (8.2×) | 12.1 ms / 87.9 ms | 1 | 2 | 97.0 ms / 3.0 ms |
+| 1.94 核 / 假设 16 核宿主机 (Grab 配额) | 16 (8.2×) | 12.1 ms / 87.9 ms | 1 | 2 | 97.0 ms / 3.0 ms |
 | 2.0 核 / 24 核宿主机 (Uber) | 24 (12.0×) | 8.3 ms / 91.7 ms | 2 | 2 | 100.0 ms / 0.0 ms |
 | 2.3 核 / 16 核宿主机 | 16 (7.0×) | 14.4 ms / 85.6 ms | 2 | 3 | 76.7 ms / 23.3 ms |
 | 4.0 核 / 32 核宿主机 | 32 (8.0×) | 12.5 ms / 87.5 ms | 4 | 4 | 100.0 ms / 0.0 ms |
@@ -339,7 +339,7 @@ func adjustCgroupGOMAXPROCS(procs int32, cpu cgroup.CPU) int32 {
 
 ### 【公开事故】Uber 内部负载均衡：24 核宿主机跑 2.0 核配额，吞吐减半且 P99.9 翻近三倍
 
-2018–2019 年，Uber 在 `uber-go/automaxprocs` README 与 Issue #12 中公开了内部 Go 负载均衡服务在 24 核宿主机、200% CPU 配额（2.0 核）下的对照压测 [[21]](https://github.com/uber-go/automaxprocs)[[22]](https://github.com/uber-go/automaxprocs/issues/12)：
+2019 年 12 月，Uber 工程师在 `uber-go/automaxprocs` Issue #12 中公开了内部 Go 负载均衡服务在 24 核宿主机、200% CPU 配额（2.0 核）下的对照压测（后于 2022 年合入仓库 README） [[21]](https://github.com/uber-go/automaxprocs)[[22]](https://github.com/uber-go/automaxprocs/issues/12)：
 
 | `GOMAXPROCS` | 吞吐（RPS） | P50 延迟（ms） | P99.9 延迟（ms） |
 |---|---|---|---|
@@ -368,7 +368,7 @@ checkmcount()
 mcommoninit(...)
 ```
 
-每个容器当时的 I/O 管道牵制 3–4 条阻塞 OS 线程，按 `calc/11.py` 换算，每容器 4 线程在 2,500 容器处即触达 10,000 上限（3 线程为 3,333 容器）。阻塞 syscall 经 `handoffp` → `startm` → `newm` 绕过 `GOMAXPROCS`，最终撞上 Go 1.2 依据 `golang/go#4056`（5,000–10,000 HTTP 协程卡 cgo DNS 引发线程风暴）设立的 `sched.maxmcount = 10000` 熔断线 [[15]](https://pkg.go.dev/runtime/debug)[[17]](https://github.com/golang/go/issues/4056)。治本方式是对阻塞文件 I/O、cgo 与子进程管理建固定并发工作池，不靠抬高 `debug.SetMaxThreads` 掩盖泄漏。
+原 Issue 仅记录约 2,500 个容器即撞上 10,000 线程上限（按 `calc/11.py` 反算，均摊约 4 条 OS 线程/容器；若每容器占 3 条则在 3,333 容器处触顶）。阻塞 syscall 经 `handoffp` → `startm` → `newm` 绕过 `GOMAXPROCS`，最终撞上 Go 1.2 依据 `golang/go#4056`（5,000–10,000 HTTP 协程卡 cgo DNS 引发线程风暴）设立的 `sched.maxmcount = 10000` 熔断线 [[15]](https://pkg.go.dev/runtime/debug)[[17]](https://github.com/golang/go/issues/4056)。治本方式是对阻塞文件 I/O、cgo 与子进程管理建固定并发工作池，不靠抬高 `debug.SetMaxThreads` 掩盖泄漏。
 
 ### 【示意】高核数低并行服务与容器盲目超配：64 核空窃取与 CFS 限流的双重放大
 
@@ -457,7 +457,7 @@ mcommoninit(...)
 
 [17] Russ Cox et al. (Go Issue #4056). runtime: limit number of operating system threads (2012) [https://github.com/golang/go/issues/4056](https://github.com/golang/go/issues/4056)
 
-[18] Matt Layher et al. (Go Issue #28808). runtime: scheduler work stealing slow for high GOMAXPROCS (2018) [https://github.com/golang/go/issues/28808](https://github.com/golang/go/issues/28808)
+[18] Chris Hines et al. (Go Issue #28808). runtime: scheduler work stealing slow for high GOMAXPROCS (2018) [https://github.com/golang/go/issues/28808](https://github.com/golang/go/issues/28808)
 
 [19] Joshua Corbin et al. (Go Issue #33803). runtime: make GOMAXPROCS cfs-aware on GOOS=linux (2019) [https://github.com/golang/go/issues/33803](https://github.com/golang/go/issues/33803)
 
@@ -465,7 +465,7 @@ mcommoninit(...)
 
 [21] Uber Engineering. uber-go/automaxprocs: Automatically set GOMAXPROCS to match Linux container CPU quota (2019) [https://github.com/uber-go/automaxprocs](https://github.com/uber-go/automaxprocs)
 
-[22] Uber Engineering (uber-go/automaxprocs Issue #12). Add benchmarks to README (2018) [https://github.com/uber-go/automaxprocs/issues/12](https://github.com/uber-go/automaxprocs/issues/12)
+[22] Uber Engineering (uber-go/automaxprocs Issue #12). Add benchmarks to README? (2017–2019) [https://github.com/uber-go/automaxprocs/issues/12](https://github.com/uber-go/automaxprocs/issues/12)
 
 [23] Grab Engineering (Coban Team). Performance bottlenecks of Go application on Kubernetes with non-integer (floating) CPU allocation (2023) [https://engineering.grab.com/performance-bottlenecks-go-apps](https://engineering.grab.com/performance-bottlenecks-go-apps)
 

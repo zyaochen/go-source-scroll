@@ -39,7 +39,7 @@
       "callout": "siftDown 一次扫 heap[4i+1 .. 4i+4] 共 4x16 B = 64 B，1 万个单堆仅 7 跳（16 P 每 P 625 个仅 5 跳）"
     },
     {
-      "label": "(b) runtime.timeTimer（112 B）= 头部 16 B + runtime.timer（96 B），配 hchan（112 B）共 256 B",
+      "label": "(b) runtime.timeTimer（112 B）= 头部 16 B + runtime.timer（96 B），配 hchan（112 B）与 24 B 缓冲共 248 B",
       "replicas": [
         {
           "label": "timeTimer",
@@ -49,15 +49,15 @@
           "commit_idx": 5,
           "entries": [
             {"idx": 1, "term": 0, "cmd": "c+init 16B", "state": "committed"},
-            {"idx": 2, "term": 16, "cmd": "mu+state 16B", "state": "committed"},
-            {"idx": 3, "term": 32, "cmd": "block+rand 8B", "state": "committed"},
+            {"idx": 2, "term": 16, "cmd": "mu+state+blk 16B", "state": "committed"},
+            {"idx": 3, "term": 32, "cmd": "rand+pad 8B", "state": "committed"},
             {"idx": 4, "term": 40, "cmd": "when+per+f 24B", "state": "committed"},
             {"idx": 5, "term": 64, "cmd": "arg+seq+ts 32B", "state": "committed"},
             {"idx": 6, "term": 96, "cmd": "sendLk+snd 16B", "state": "committed"}
           ]
         }
       ],
-      "callout": "NewTimer 合计 3 次分配 256 B（timeTimer 112 B + hchan 112 B + Time 缓冲 32 B）；AfterFunc 仅 1 次 112 B"
+      "callout": "NewTimer 合计 3 次分配 248 B（timeTimer 112 B + hchan 112 B + Time 缓冲 24 B）；AfterFunc 仅 1 次 112 B"
     }
   ],
   "note": "来源：Go 1.26.1 src/runtime/time.go 与 calc/15.py（64 位架构，lockrank 关闭）"

@@ -16,7 +16,7 @@
     {"from": "entry", "to": "shrink", "label": "安全且 < 1/4 且 > 2 KiB", "tone": "green", "curve": -16},
     {"from": "defer", "to": "shrink", "label": "同步安全点 newstack 补缩", "tone": "green", "style": "dashed", "curve": 28}
   ],
-  "guards_title": "缩栈护栏与衰减节拍（runtime/stack.go:1216–1306）",
+  "guards_title": "缩栈护栏与衰减节拍（runtime/stack.go:1245–1335）",
   "guards": [
     "已用口径含 stackNosplit (800 B)：4 KiB 栈仅在活栈 <= 223 B 时才缩回 2 KiB",
     "每次 GC 最多折半 1 次：峰值 8 MiB 的空闲协程需连续 12 轮 GC 才缩回 2 KiB"

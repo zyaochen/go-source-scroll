@@ -309,7 +309,7 @@ require (
 
 2025 年 2 月 4 日，Socket 披露 Go 生态首起公开记录的滥用模块代理永久缓存隐藏后门事件 [[33]](https://socket.dev/blog/malicious-package-exploits-go-module-proxy-caching-for-persistence)，Go 漏洞库次日发布 `GO-2025-3451` [[34]](https://pkg.go.dev/vuln/GO-2025-3451)。
 
-2021 年 11 月，攻击者以 GitHub 账号 `boltdb-go` 发布仿冒包 `github.com/boltdb-go/bolt@v1.3.1`，拼写仿冒拥有 8,367 个依赖包的 `github.com/boltdb/bolt`，并在正常数据库代码中拆入通往混淆 C2 的远程命令执行后门 [[33]](https://socket.dev/blog/malicious-package-exploits-go-module-proxy-caching-for-persistence)。攻击者先推送含后门的 `v1.3.1` 并主动触发 `proxy.golang.org` 永久缓存及 `sum.golang.org` 透明日志追加写入，随即在 GitHub 强制改写可变标签 `v1.3.1` 指向干净提交，且当时 `.info` 未携带反查 Git 提交的 `Origin` 锚定 [[33]](https://socket.dev/blog/malicious-package-exploits-go-module-proxy-caching-for-persistence)。此后 39 个月（3.25 年，复算见 `calc/21.py`）里，人工读 GitHub 源码全程无异常，而默认走 `proxy.golang.org` 的 `go get` 持续拉回带后门缓存并通过 `sumdb` 校验。Socket 于 2025 年 1 月 30 日报告后，Google 于 2 月 6 日从代理与 GitHub 下架该包并收录 `GO-2025-3451` [[33]](https://socket.dev/blog/malicious-package-exploits-go-module-proxy-caching-for-persistence)[[34]](https://pkg.go.dev/vuln/GO-2025-3451)。核心教训在于：`sum.golang.org` 只保证全网拿到同一份字节，不保证其与上游当前标签一致或代码无毒，审计需直接核查 `$GOMODCACHE` 实际制品并结合 `govulncheck` 扫描 [[10]](https://go.dev/blog/vuln)。
+2021 年 11 月，攻击者以 GitHub 账号 `boltdb-go` 发布仿冒包 `github.com/boltdb-go/bolt@v1.3.1`，拼写仿冒拥有 8,367 个依赖包的 `github.com/boltdb/bolt`，并在正常数据库代码中拆入通往混淆 C2 的远程命令执行后门 [[33]](https://socket.dev/blog/malicious-package-exploits-go-module-proxy-caching-for-persistence)。攻击者先推送含后门的 `v1.3.1` 并主动触发 `proxy.golang.org` 永久缓存及 `sum.golang.org` 透明日志追加写入，随即在 GitHub 强制改写可变标签 `v1.3.1` 指向干净提交，且当时 `.info` 未携带反查 Git 提交的 `Origin` 锚定 [[33]](https://socket.dev/blog/malicious-package-exploits-go-module-proxy-caching-for-persistence)。此后 39 个月（3.25 年，复算见 `calc/21.py`）里，人工读 GitHub 源码全程无异常，而默认走 `proxy.golang.org` 的 `go get` 持续拉回带后门缓存并通过 `sumdb` 校验。Socket 披露报告后，Go 漏洞库于 2025 年 2 月 5 日发布 `GO-2025-3451` 将该模块标记为恶意仿冒包 [[33]](https://socket.dev/blog/malicious-package-exploits-go-module-proxy-caching-for-persistence)[[34]](https://pkg.go.dev/vuln/GO-2025-3451)。核心教训在于：`sum.golang.org` 只保证全网拿到同一份字节，不保证其与上游当前标签一致或代码无毒，审计需直接核查 `$GOMODCACHE` 实际制品并结合 `govulncheck` 扫描 [[10]](https://go.dev/blog/vuln)。
 
 ### 【公开事故】VulnCheck Go 仓库劫持调研（2023-12）：`proxy.golang.org` 吸走克隆量，超 15,000 个模块仓库跌破防劫持门槛
 
@@ -433,7 +433,7 @@ require (
 
 [31] Russ Cox. Timeline of the xz open source attack (2024) [https://research.swtch.com/xz-timeline](https://research.swtch.com/xz-timeline)
 
-[32] Russ Cox. A walkthrough of the xz attack shell script (2024) [https://research.swtch.com/xz-script](https://research.swtch.com/xz-script)
+[32] Russ Cox. The xz attack shell script (2024) [https://research.swtch.com/xz-script](https://research.swtch.com/xz-script)
 
 [33] Kirill Boychenko (Socket). Go Supply Chain Attack: Malicious Package Exploits Go Module Proxy Caching for Persistence (2025) [https://socket.dev/blog/malicious-package-exploits-go-module-proxy-caching-for-persistence](https://socket.dev/blog/malicious-package-exploits-go-module-proxy-caching-for-persistence)
 

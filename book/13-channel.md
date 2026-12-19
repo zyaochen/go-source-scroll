@@ -12,13 +12,13 @@
 
 ## 导读 · 先给结论
 
-- **Go 1.26 的 `hchan` 占 112 B 跨两条缓存行，且受单把 `runtime.mutex` 保护**：Go 1.14 之前 64 位 `hchan` 为 96 B，随着 Go 1.23 同步 `timer` 通道 [[20]](https://go.dev/doc/go1.23) 与 Go 1.25 `testing/synctest` 泡泡 [[22]](https://go.dev/doc/go1.25) 各加 1 个 8 B 指针，`runtime/chan.go` 中的 `hchan` 增至 112 B（跨 2 条 64 B 缓存行，`lock` 位于偏移 104 B） [[5]](https://github.com/golang/go/blob/go1.26.1/src/runtime/chan.go)。`makechan` 分三条路径分配：无指针元素（如 `make(chan int, 64)`）把 `hchan` 与 512 B 缓冲合并为单次 624 B 连续分配并跳过 GC 扫描；含指针元素拆成 2 次分配 [[5]](https://github.com/golang/go/blob/go1.26.1/src/runtime/chan.go)。
+- **Go 1.26 的 `hchan` 占 112 B 跨两条缓存行，且受单把 `runtime.mutex` 保护**：Go 1.23 之前 64 位 `hchan` 为 96 B，随着 Go 1.23 同步 `timer` 通道 [[20]](https://go.dev/doc/go1.23) 与 Go 1.25 `testing/synctest` 泡泡 [[22]](https://go.dev/doc/go1.25) 各加 1 个 8 B 指针，`runtime/chan.go` 中的 `hchan` 增至 112 B（跨 2 条 64 B 缓存行，`lock` 位于偏移 104 B） [[5]](https://github.com/golang/go/blob/go1.26.1/src/runtime/chan.go)。`makechan` 分三条路径分配：无指针元素（如 `make(chan int, 64)`）把 `hchan` 与 512 B 缓冲合并为单次 624 B 连续分配并跳过 GC 扫描；含指针元素拆成 2 次分配 [[5]](https://github.com/golang/go/blob/go1.26.1/src/runtime/chan.go)。
 - **有缓冲比无缓冲快近 4 倍，但 channel 仍比 `sync.Mutex` 慢 4 倍以上**：在 Go 1.26.1（Apple M4 Pro，14 P）1 对 1 实测中，无缓冲耗时 89.08 ns/op（11.23 M ops/s），64 槽缓冲降至 22.67 ns/op（44.11 M ops/s，快 3.93×），1,024 槽为 23.35 ns/op（42.83 M ops/s）；单协程基线下，缓冲 channel 收发耗时 14.44 ns/op，是 `sync.Mutex`（3.29 ns/op）的 4.39 倍、是 `atomic.Int64`（0.34 ns/op）的 42.5 倍（复算见 `calc/13.py`）。
-- **Go 1.6 的直接传递锁死严格 FIFO，也间接阻断了全无锁提案**：Go 1.6（`#11506`）改为由唤醒者代劳复制数据，将 N 发 1 收排队逆序数压为 0、最大等待封顶在 N 轮；而在旧式唤醒重试模型下（65% 过路插队概率），P99 等待升至 63 轮、最大等待达 147 轮 [[10]](https://github.com/golang/go/issues/11506)[[11]](https://go.dev/doc/go1.6)。这一 FIFO 语义叠加 `select` 多路原子等待的复杂度，使 Dmitry Vyukov 2014 年提速 23% 的无锁方案（`#8899`）长期停在 `Unplanned` [[8]](https://docs.google.com/document/d/1yIAYmbvL3JxOKOjuCyon7JhW4cSv1wy5hC0ApeGMV9s/pub)[[9]](https://github.com/golang/go/issues/8899)，却在 Rust `crossbeam-channel` 中落地 [[25]](https://github.com/crossbeam-rs/crossbeam/blob/master/crossbeam-channel/src/flavors/array.rs)。
+- **Go 1.6 的直接传递锁死严格 FIFO，也间接阻断了全无锁提案**：Go 1.6（`#11506`）改为由唤醒者代劳复制数据，将 N 发 1 收排队逆序数压为 0、最大等待封顶在 N 轮 [[10]](https://github.com/golang/go/issues/11506)[[11]](https://go.dev/doc/go1.6)；而在旧式唤醒重试模型下（65% 过路插队概率），P99 等待升至 63 轮、最大等待达 147 轮 [[10]](https://github.com/golang/go/issues/11506)。这一 FIFO 语义叠加 `select` 多路原子等待的复杂度，使 Dmitry Vyukov 2014 年提速 23% 的无锁方案（`#8899`）长期停在 `Unplanned` [[8]](https://docs.google.com/document/d/1yIAYmbvL3JxOKOjuCyon7JhW4cSv1wy5hC0ApeGMV9s/pub)[[9]](https://github.com/golang/go/issues/8899)，却在 Rust `crossbeam-channel` 中落地 [[25]](https://github.com/crossbeam-rs/crossbeam/blob/master/crossbeam-channel/src/flavors/array.rs)。
 - **Go 1.24 改走重构底层锁路线，用 `spinbitmutex` 拉平多核竞争悬崖**：Go 1.23 之前，14 ns 临界区撞上约 6,000 ns 自旋（428.6× 错配）及 `unlock2` 无条件唤醒，使 `BenchmarkChanContended` 在 20 核上退化 14.0×（3.167 µs → 44.36 µs），20 条线程在 1.78 s 墙钟内把 27.74 s CPU（88.6%）耗在 `runtime.lock2` 里 [[19]](https://github.com/golang/go/issues/68578)。Go 1.24 落地 `spinbitmutex`（bit 8 仅授权 1 条线程自旋）后 [[7]](https://github.com/golang/go/blob/go1.26.1/src/runtime/lock_spinbit.go)[[21]](https://go.dev/doc/go1.24)，Go 1.26.1 实测 14 核相对单核仅慢 1.41×（1,544 ns → 2,180 ns）并横盘走平。
 - **消息传递是 Go 并发阻塞缺陷的首要来源，Go 1.26 补上 GC 级泄漏剖析**：ASPLOS 2019 对 6 个主流 Go 项目 171 个并发 bug 的审计表明，约 58% 的阻塞缺陷源于消息传递 [[16]](https://doi.org/10.1145/3297858.3304069)；Uber 在 7,500 万行代码、2,500+ 微服务中借 Goleak 与 LeakProf 检出 857 个测试泄漏与 24 个生产泄漏（部分服务提速最高 34%、内存缩减 9.2×） [[17]](https://arxiv.org/abs/2312.12002)，最终推动 Go 1.26 以 `GOEXPERIMENT=goroutineleakprofile` 引入 GC 可达性泄漏剖析器（Go 1.27 正式发布） [[23]](https://go.dev/doc/go1.26)[[24]](https://go.dev/blog/goroutine-leak-profiles)。
 
-沿着本书「结构、时序、成本、演进」四个维度，本篇落在并发同步的通信与编排层：结构维度剖析 `hchan` 112 B 布局、`makechan` 三分支分配与 `waitq`/`sudog`；时序维度追踪 `chansend`/`chanrecv` 快慢路径、`sendDirect` 跨栈写屏障、`closechan` 与 `selectgo` 锁序；成本维度量化缓冲吞吐、`chan`/`Mutex`/`atomic` 基线与 FIFO 公平性算术；演进维度串起 Go 1.0 到 Go 1.26 的十六年取舍（早期结构地图可对照截至 Go 1.14 的《Go 语言设计与实现》 [[26]](https://draven.co/golang/) 与持续更新的《Go 语言底层原理剖析》 [[27]](https://golang.design/under-the-hood/)，本篇实现与数据均核实至 Go 1.26.1 官方源码）。`select` 脱糖见 [GS-09](./09-for-range-select.md)，GMP 调度见 [GS-11](./11-gmp-scheduler.md)，互斥锁与原子操作见 [GS-14](./14-sync-primitives.md)，定时器与 `context` 见 [GS-15](./15-timer-context.md)。
+沿着本书「结构、时序、成本、演进」四个维度，本篇落在并发同步的通信与编排层：结构维度剖析 `hchan` 112 B 布局、`makechan` 三分支分配与 `waitq`/`sudog`；时序维度追踪 `chansend`/`chanrecv` 快慢路径、`sendDirect` 跨栈写屏障、`closechan` 与 `selectgo` 锁序；成本维度量化缓冲吞吐、`chan`/`Mutex`/`atomic` 基线与 FIFO 公平性算术；演进维度串起 Go 1.0 到 Go 1.26 的十六年取舍（早期结构地图可对照截至 Go 1.14 的《Go 语言设计与实现》 [[26]](https://draven.co/golang/) 与持续更新的《Go 语言原本》 [[27]](https://golang.design/under-the-hood/)，本篇实现与数据均核实至 Go 1.26.1 官方源码）。`select` 脱糖见 [GS-09](./09-for-range-select.md)，GMP 调度见 [GS-11](./11-gmp-scheduler.md)，互斥锁与原子操作见 [GS-14](./14-sync-primitives.md)，定时器与 `context` 见 [GS-15](./15-timer-context.md)。
 
 ![channel 十六年演进：从互斥锁到 spinbit 与泄漏剖析](assets/13-channel/fig-01.svg)
 
@@ -222,7 +222,7 @@ Go 团队并非没有尝试过无锁化，而是造出原型、跑出 23% 提速
 2015 年 4 月 Russ Cox 将 `#8899` 归入 `Unplanned`，截至 Go 1.26 仍未合入，原因有三：
 
 1. **与 Go 1.6 FIFO 直接交接冲突**：Vyukov 异步队列唤醒消费者后任其平等竞争、抢输重睡 [[8]](https://docs.google.com/document/d/1yIAYmbvL3JxOKOjuCyon7JhW4cSv1wy5hC0ApeGMV9s/pub)；Go 1.6 落地 `#11506`（Keith Randall `CL 16740`）强制 FIFO 后，Vyukov 明确回复该算法已不匹配新公平语义 [[9]](https://github.com/golang/go/issues/8899)[[10]](https://github.com/golang/go/issues/11506)。
-2. **`select` 多路原子等待难以验证**：多通道异构监听、至多一分支成交、其余退队且不与 `close`/栈收缩竞态的无锁状态机极易隐藏活锁，Brad Fitzpatrick 在 `#8899` 评论中直指需要 SPIN 类形式化验证工具 [[9]](https://github.com/golang/go/issues/8899)。
+2. **`select` 多路原子等待难以验证**：多通道异构监听、至多一分支成交、其余退队且不与 `close`/栈收缩竞态的无锁状态机极易隐藏活锁，Shenghou Ma（`minux`）在 `#8899` 评论中直指若引入更多无锁运行时代码应先建立并同步维护 SPIN 形式化模型 [[9]](https://github.com/golang/go/issues/8899)。
 3. **Go 1.18–1.26 仅吸收低风险快路径**：运行时仅保留了非阻塞失败无锁快路径（`full`/`empty` + `atomic.Load`） [[5]](https://github.com/golang/go/blob/go1.26.1/src/runtime/chan.go)。
 
 墙内未开的方案却在 Rust 生态落地：Rust 的 `crossbeam-channel`（`flavors/array.rs`）与标准库有界 MPMC 通道直接在文件头注明实现源自 Dmitry Vyukov 的有界 MPMC 队列与《Go channels on steroids》 [[25]](https://github.com/crossbeam-rs/crossbeam/blob/master/crossbeam-channel/src/flavors/array.rs)。
@@ -231,7 +231,7 @@ Go 团队并非没有尝试过无锁化，而是造出原型、跑出 23% 提速
 
 2024 年 7 月，Rhys Hiltner 在 `golang/go#68578` 用 `runtime` 的 `BenchmarkChanContended`（100 发 + 100 收共 200 对 `lock2`/`unlock2`，无通道阻塞）剖析了 Go 1.23 的多核悬崖（Linux `amd64` Intel i7-13700H，复算见 `calc/13.py`） [[19]](https://github.com/golang/go/issues/68578)：1 核 3.167 µs/op，4 核 6.527 µs/op（吞吐减半），8 核 13.96 µs/op（再减半），12 核 29.16 µs/op，20 核恶化至 44.36 µs/op（退化 14.0×）；在 1.78 s 墙钟里，20 条线程消耗 31.32 s CPU，其中 27.74 s（88.6%）全耗在 `runtime.lock2`（仅 `procyield` 空转占 19.50 s） [[19]](https://github.com/golang/go/issues/68578)。
 
-元凶是临界区与自旋的 428.6× 错配：一次无竞争通道临界区约 14 ns，旧版 `lock2` 睡前却执行 4 次 `procyield(30)` 加 1 次 `osyield()` 耗时约 6,000 ns；且旧版 `unlock2` 不检查是否已有线程在自旋就无条件唤醒休眠者 [[19]](https://github.com/golang/go/issues/68578)。20 核下平均每 221.8 ns 触发一次 `unlock2`，不断把休眠线程拉进 6,000 ns 空转风暴，持续冲击 `hchan.lock` 同一条缓存行。
+元凶是临界区与自旋的 428.6× 错配：Rhys Hiltner 在 M1 `darwin/arm64` 上初测一次无竞争通道临界区约 14 ns，旧版 `lock2` 睡前自旋耗时却约 6,000 ns；且旧版 `unlock2` 不检查是否已有线程在自旋就无条件唤醒休眠者 [[19]](https://github.com/golang/go/issues/68578)。20 核下平均每 221.8 ns 触发一次 `unlock2`，不断把休眠线程拉进 6,000 ns 空转风暴，持续冲击 `hchan.lock` 同一条缓存行。
 
 Go 1.24 落地的 `spinbitmutex`（`src/runtime/lock_spinbit.go`，Go 1.24 曾提供 `GOEXPERIMENT=nospinbitmutex` 回退，Go 1.26 已成唯一实现）把四组状态塞进同一个 8 B `uintptr` [[7]](https://github.com/golang/go/blob/go1.26.1/src/runtime/lock_spinbit.go)[[21]](https://go.dev/doc/go1.24)：
 
@@ -384,7 +384,7 @@ ASPLOS 2019 论文（Tu、Liu、Song、Zhang）审计 Docker、Kubernetes、etcd
 
 [26] draveness. Go 语言设计与实现（截至 Go 1.14，[books] 源码地图） (2020) [https://draven.co/golang/](https://draven.co/golang/)
 
-[27] Changkun Ou (golang.design). Go 语言原本 / Go 语言底层原理剖析（持续更新至 Go 1.26，[books] 源码地图） (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
+[27] Changkun Ou (golang.design). Go 语言原本（持续更新至 Go 1.26，[books] 源码地图） (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
 
 ---
 

@@ -18,7 +18,7 @@
 - **`panic` 永不跨协程传播，且 `fatal`/`throw` 彻底绕开 `recover()`**：每条协程私有 `g._defer` 与 `g._panic` 链，异步派生子协程一旦未捕获 `panic` 便由 `fatalpanic` 冻结全局并 `exit(2)`；incident.io 曾因 GCP Pub/Sub `sub.Receive` 子协程毒丸崩溃穿透父协程 `recover()`，32 分钟内间歇宕机 13 分钟（40.6%） [[26]](https://incident.io/blog/intermittent-downtime)。`g0` 系统栈、`mallocing != 0` 或持锁期间触发的异常则直接走 `throw`/`fatal` 终结进程。
 - **GC 兜底清理自 Go 1.24 切向 `runtime.AddCleanup`，Go 1.25 升级为并发执行**：旧接口 `runtime.SetFinalizer` 会把指针传回回调导致复活，至少拖慢 2 轮 GC、遇引用环永久泄漏、遇值拷贝提前失效（ABEMA 广告控制面堆对象从 0.65M 涨至 15.4M 撞穿 8 GiB OOM） [[12]](https://go.dev/blog/cleanups-and-weak)[[25]](https://github.com/golang/go/issues/67535)[[28]](https://developers.cyberagent.co.jp/blog/archives/65476/)。Go 1.24 新增的 `runtime.AddCleanup` 解耦目标指针与回调参数，一轮 GC 即可回收且免疫引用环；Go 1.25 升级为多协程并发执行并增 `GODEBUG=checkfinalizers=1` [[10]](https://go.dev/doc/go1.24)[[11]](https://go.dev/doc/go1.25)[[19]](https://github.com/golang/go/blob/master/src/runtime/mcleanup.go)。
 
-沿着本书「结构、时序、成本、演进」四个维度，本篇是全书首次系统收束「演进」维度的章节：结构维度剖析 `_defer`、`_panic`、`deferBits` 栈槽与 `deferpoolbuf`；时序维度追踪正常返回、`FUNCDATA` 冷路径展开、嵌套 `panic`/`Goexit` 折返与 `mcall(recovery)`；成本维度量化 Go 1.12 至 Go 1.14+ 百万级热循环耗时、栈帧字节差与循环堆滞留；演进维度贯通 Go 1.0 至 Go 1.26 的四代 `defer`、三轮 `panic` 语义修补与清理机制迭代。写作地图参考 draveness《Go 语言设计与实现》（2020 年停更，对应 Go 1.14 前后） [[29]](https://draven.co/golang/docs/part2-foundation/ch05-keyword/golang-defer/)[[30]](https://draven.co/golang/docs/part2-foundation/ch05-keyword/golang-panic-recover/) 与 golang.design《Go 语言底层原理剖析》（持续更新至 Go 1.26） [[31]](https://golang.design/under-the-hood/)，所有结构体、阈值与算例均经 Go 官方源码与复算脚本核验。栈帧调用约定见 [GS-02](./02-call-convention.md)，cgo 边界异常见 [GS-04](./04-directives-codegen.md)，`for-range` 降糖见 [GS-09](./09-for-range-select.md)，闭包捕获见 [GS-10](./10-function-closure.md)。
+沿着本书「结构、时序、成本、演进」四个维度，本篇是全书首次系统收束「演进」维度的章节：结构维度剖析 `_defer`、`_panic`、`deferBits` 栈槽与 `deferpoolbuf`；时序维度追踪正常返回、`FUNCDATA` 冷路径展开、嵌套 `panic`/`Goexit` 折返与 `mcall(recovery)`；成本维度量化 Go 1.12 至 Go 1.14+ 百万级热循环耗时、栈帧字节差与循环堆滞留；演进维度贯通 Go 1.0 至 Go 1.26 的四代 `defer`、三轮 `panic` 语义修补与清理机制迭代。写作地图参考 draveness《Go 语言设计与实现》（2020 年停更，对应 Go 1.14 前后） [[29]](https://draven.co/golang/docs/part2-foundation/ch05-keyword/golang-defer/)[[30]](https://draven.co/golang/docs/part2-foundation/ch05-keyword/golang-panic-recover/) 与 golang.design《Go 语言原本》（持续更新至 Go 1.26） [[31]](https://golang.design/under-the-hood/)，所有结构体、阈值与算例均经 Go 官方源码与复算脚本核验。栈帧调用约定见 [GS-02](./02-call-convention.md)，cgo 边界异常见 [GS-04](./04-directives-codegen.md)，`for-range` 降糖见 [GS-09](./09-for-range-select.md)，闭包捕获见 [GS-10](./10-function-closure.md)。
 
 ![defer 四代演进：从堆链分配到开放编码内联](assets/08-defer-panic-recover/fig-01.svg)
 
@@ -47,7 +47,7 @@
 2. **栈帧分配链表（`runtime.deferprocStack`，Go 1.13 引入，现为超限静态退避）**：Go 1.13 统计 `cmd/go` 中 370 处静态 `defer` 有 363 处（98.1%）每次调用最多执行一次 [[4]](https://github.com/golang/proposal/blob/master/design/34481-opencoded-defers.md)。编译器直接在当前栈帧划出 `_defer`，调 `//go:nosplit` 的 `deferprocStack` 置 `d.heap = false`，用 `uintptr` 裸写绕开 GC 写屏障挂链，使多数 `defer` 提速 30%（基准由 50.0 ns/op 降至 35.4 ns/op） [[5]](https://go.dev/doc/go1.13)[[15]](https://github.com/golang/go/blob/go1.13.15/src/runtime/panic.go)。
 3. **开放编码内联（Open-Coded Defers，Go 1.14 引入，现为默认路径）**：栈分配仍要进出运行时并阻断内联，35.4 ns/op 距直调 4.4 ns/op 仍差 8 倍。Go 1.14 采纳 Proposal #34481，在退出点直接内联展开延迟调用，将耗时压至 5.6 ns/op（纯开销 1.2 ns/op） [[4]](https://github.com/golang/proposal/blob/master/design/34481-opencoded-defers.md)[[6]](https://go.dev/doc/go1.14)。
 
-Go 1.18 至 Go 1.26 又完成三轮瘦身：Go 1.18 为统一寄存器 ABI（见 [GS-02](./02-call-convention.md)），让编译器将带参 `defer` 包装成零参闭包 `func()`，`deferproc(fn func())` 删去 `siz` 与尾部参数，5 档尺寸池合一为每 P 固定 32 槽的 `deferpoolbuf [32]*_defer` [[16]](https://github.com/golang/go/blob/go1.18/src/runtime/panic.go)[[18]](https://github.com/golang/go/blob/master/src/runtime/runtime2.go)；Go 1.22 将展开元数据迁入 `_panic`；Go 1.23 再为 `range-over-func` 补入 `rangefunc` 与 `head`：
+Go 1.18 至 Go 1.26 又完成三轮瘦身：Go 1.18 为统一寄存器 ABI（见 [GS-02](./02-call-convention.md)），让编译器将带参 `defer` 包装成零参闭包 `func()`，`deferproc(fn func())` 删去 `siz` 与尾部参数，5 档尺寸池合一为每 P 固定 32 槽的 `deferpoolbuf [32]*_defer` [[16]](https://github.com/golang/go/blob/go1.18/src/runtime/panic.go)[[18]](https://github.com/golang/go/blob/master/src/runtime/runtime2.go)；Go 1.22 将展开元数据迁入 `_panic`（移除 6 个旧字段），并已为 `GOEXPERIMENT=rangefunc` 预置 `rangefunc` 与 `head`（Go 1.23 正式默认启用 `range-over-func`）：
 
 ```go
 // runtime/runtime2.go (Go 1.26.1, 64 位下共 48 B)
@@ -70,7 +70,7 @@ type _defer struct {
 | Go 1.13.15 | 48 B + 尾部参数 | 利用空隙补 `heap bool`，静态点迁入栈帧 [[15]](https://github.com/golang/go/blob/go1.13.15/src/runtime/panic.go) |
 | Go 1.14.15 | 72 B + 尾部参数 | 增 `openDefer`/`fd`/`varp`/`framepc` 供开放编码展开 |
 | Go 1.18 | 72 B（无尾部参数） | 寄存器 ABI 统一 `func()`，移除 `siz` 与多档池 [[16]](https://github.com/golang/go/blob/go1.18/src/runtime/panic.go) |
-| Go 1.26.1 | 48 B（无尾部参数） | Go 1.22 状态机迁入 `_panic` 删 5 字段；Go 1.23 补 `rangefunc`/`head` [[18]](https://github.com/golang/go/blob/master/src/runtime/runtime2.go) |
+| Go 1.26.1 | 48 B（无尾部参数） | Go 1.22 状态机迁入 `_panic` 删 6 字段并引入 `rangefunc`/`head`（Go 1.23 默认启用） [[18]](https://github.com/golang/go/blob/master/src/runtime/runtime2.go) |
 
 ### 1.2 开放编码栈帧剖面与五道编译门槛
 
@@ -126,7 +126,7 @@ if deferBits&(1<<0) != 0 {
 
 ### 1.3 算例对照：百万级热循环耗时下降与循环体退化滞留
 
-正常函数在百万级热循环中被反复调用时，`defer` 从 Go 1.12 到 Go 1.14+ 的演化如下（基线取自 Proposal #34481，由 `calc/08.py` 复算） [[4]](https://github.com/golang/proposal/blob/master/design/34481-opencoded-defers.md)：
+正常函数在百万级热循环中被反复调用时，`defer` 从 Go 1.12 到 Go 1.14+ 的演化如下（Go 1.12 约 50 ns 取自 Proposal #34481 摘要，Go 1.13 35.4 ns / Go 1.14 5.6 ns / 直调 4.4 ns 取自该提案关联实现 CL 190098 基准，由 `calc/08.py` 复算） [[4]](https://github.com/golang/proposal/blob/master/design/34481-opencoded-defers.md)：
 
 | 实现机制 / 版本 | 单次耗时 | 10 万次耗时 | 100 万次耗时 | 1,000 万次耗时 | 相对 Go 1.12 降幅（倍率） | 1,000 万次/秒核耗 |
 |---|---|---|---|---|---|---|
@@ -141,7 +141,7 @@ if deferBits&(1<<0) != 0 {
 
 | 循环次数 $`N`$ | 滞留 `_defer` 内存 | `_defer` + 闭包总滞留 | 释放期中心锁刷池次数 | 循环体峰值 FD | 拆小函数后峰值 FD |
 |---|---|---|---|---|---|
-| 100 | 0.00 MiB | 0.01 MiB | 4 次 | 105 | 6 |
+| 100 | 0.00 MiB | 0.01 MiB | 5 次 | 105 | 6 |
 | 1,024 | 0.05 MiB | 0.06 MiB | 62 次 | 1,029（超限） | 6 |
 | 10,000 | 0.46 MiB | 0.61 MiB | 623 次 | 10,005（超限） | 6 |
 | 100,000 | 4.58 MiB | 6.10 MiB | 6,248 次 | 100,005（超限） | 6 |
@@ -323,15 +323,15 @@ c := runtime.AddCleanup(f, func(fd int) { _ = syscall.Close(fd) }, f.fd)
 
 2022 年 11 月 18 日 15:40–16:12 GMT，incident.io 跑在 Heroku 上的 Go 单体服务（同进程承载 web、worker 与 cron）在 32 分钟窗口内累计宕机 13 分钟（不可用率 40.6%），持续触发 `H10 - App crashed` [[26]](https://incident.io/blog/intermittent-downtime)。
 
-- **根因链条**：GCP Pub/Sub 队列出现毒丸事件（消费者解包包裹了 `nil` 的错误触发空指针 `panic`）。外层通用接收器虽写了 `defer recover()`，却忽略了 Google Cloud Pub/Sub Go SDK 的 `sub.Receive` 会在底层派生多条子 goroutine 执行回调。`panic` 永不跨协程回溯，子协程崩溃直接打死整进程；毒丸重试叠加 Heroku 最长 20 分钟崩溃退避冷却，酿成连续重启循环。
+- **根因链条**：GCP Pub/Sub 队列出现毒丸事件（负责在成员首次进入事件频道时生成欢迎消息的订阅，对极少数客户触发了未捕获 `panic`）。外层通用接收器虽写了 `defer recover()`，却忽略了 Google Cloud Pub/Sub Go SDK 的 `sub.Receive` 会在底层派生多条子 goroutine 执行回调。`panic` 永不跨协程回溯，子协程崩溃直接打死整进程；毒丸重试叠加 Heroku 最长 20 分钟崩溃退避冷却，酿成连续重启循环。
 - **排障放大器**：进程常驻约 300 条 goroutine，崩溃倾倒全栈冲穿 Heroku 日志缓冲致关键堆栈丢失；进程立即退出亦使 Sentry 未及上报。
 - **处置与加固**：查未 ACK 队列并清空后于 16:12 止血；16:48 在 `sub.Receive` 回调内层补齐 `defer recover()`；17:24 将 web、worker、cron 拆分至独立 dyno 实现故障隔离。
 
 ### 【公开事故】Cloudflare Magic Transit / WAN 控制面（2025-10）：常规 `panic`/`recover` 在 arm64 撞穿栈展开器
 
-2025 年 10 月 8 日，Cloudflare 工程师 Thea Heinen 复盘了 Magic Transit 与 Magic WAN 流量配置控制面在 arm64 节点偶发 `fatal error: traceback did not unwind completely`（直接报自 `runtime/panic.go` 的 `(*unwinder).next`）与段错误的调查 [[27]](https://blog.cloudflare.com/how-we-found-a-bug-in-gos-arm64-compiler/)。
+2025 年 10 月 8 日，Cloudflare 工程师 Thea Heinen 复盘了 Magic Transit 与 Magic WAN 流量配置控制面在 arm64 节点偶发 `fatal error: traceback did not unwind completely`（经 `runtime/traceback.go` 的 `(*unwinder).next` 与 `finishInternal` 调用 `runtime.throw`）与段错误的调查 [[27]](https://blog.cloudflare.com/how-we-found-a-bug-in-gos-arm64-compiler/)。
 
-- **根因链条**：崩溃与历史代码用 `panic`/`recover` 当作常规错误处理高度相关，移除该写法后致命崩溃大减，但极低频 GC 栈扫描（`runtime.scanstack`）仍有触发。最小纯 Go 复现最终锁定 Go arm64 编译器竞态：大于 4 KiB（`1<<12`）乃至超 64 KiB 的大栈帧此前把 `SP` 调整拆成多条指令，Go 1.14 信号异步抢占（见 [GS-12](./12-preemption-sysmon.md)）恰落入指令缝隙时，栈展开器读到半修改栈指针立即致命崩溃。
+- **根因链条**：初期崩溃与历史代码用 `panic`/`recover` 当作常规错误处理高度相关，移除该写法后一度平息，但一个月后在无任何 `recovered panic` 时以更高频率卷土重来（高达每日 30 次），全部落于 GC 栈扫描（`runtime.scanstack`）。最小纯 Go 复现最终锁定 Go arm64 编译器竞态：超 16 位立即数（如 64 KiB、`1<<16`）的大栈帧此前把 `SP` 调整拆成两条 `ADD ..., RSP, RSP` 指令（修复后改为对大于 4 KiB 即 `1<<12` 的栈帧先在临时寄存器构造偏移再单条加至 `RSP`），Go 1.14 信号异步抢占（见 [GS-12](./12-preemption-sysmon.md)）恰落入指令缝隙时，栈展开器读到半修改栈指针立即致命崩溃。
 - **处置与启示**：上游在 Go 1.23.12、Go 1.24.6 与 Go 1.25.0 修复编译器指令序列。拿 `panic`/`recover` 替代常规 `error` 既增展开成本，又把线上服务推向栈遍历与抢占的极端边界。
 
 ### 【公开事故】ABEMA 广告投放后端 OOMKill（2026-09）：值拷贝撕裂 `runtime.SetFinalizer`，堆对象飙至 1,540 万撞穿 8 GiB

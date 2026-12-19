@@ -12,7 +12,7 @@
     {"id": "iter", "label": "Iter 迭代器", "role": "持旧表快照 T2", "tone": "purple", "icon": "clock"}
   ],
   "events": [
-    {"node": "tab", "t": 3.5, "t2": 5.5, "kind": "gc_pause", "label": "split 搬迁<=1024 条", "pos": "above", "tone": "amber"},
+    {"node": "tab", "t": 3.5, "t2": 5.5, "kind": "gc_pause", "label": "split 搬迁<=896 条", "pos": "above", "tone": "amber"},
     {"node": "dir", "t": 6.0, "kind": "dot", "label": "目录翻倍 2->4", "tone": "teal"},
     {"node": "tab", "t": 6.4, "kind": "dot", "label": "旧 T2.index=-1", "tone": "red"}
   ],

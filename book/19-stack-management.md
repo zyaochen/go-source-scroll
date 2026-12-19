@@ -89,7 +89,7 @@ const (
 )
 ```
 
-- **`fixedStack`（2 KiB vs Windows 8 KiB）**：Linux/Darwin 有独立信号栈，`stackSystem = 0`，`fixedStack = 2048 B`。Windows 无独立信号栈，`stackSystem = 4096 B`，向上取 2 的幂得 `fixedStack = 8192 B`（8 KiB）；Plan 9 与 iOS ARM64 分别为 512 B 与 1,024 B。
+- **`fixedStack`（2 KiB vs Windows 8 KiB）**：Linux/Darwin 有独立信号栈，`stackSystem = 0`，`fixedStack = 2048 B`。Windows 无独立信号栈，`stackSystem = 4096 B`，向上取 2 的幂得 `fixedStack = 8192 B`（8 KiB）；Plan 9 与 iOS ARM64 的 `stackSystem` 分别为 512 B 与 1,024 B，加上 2,048 B 后向上取 2 的幂均得 `fixedStack = 4096 B`（4 KiB）。
 - **`stackNosplit = 800 B`（`-race` 下 1,600 B）**：标记为 `//go:nosplit` 的不扩栈调用链（如 `deferproc`、`morestack`）需要在栈底保底区内安全走完。链接器在编译期静态遍历全部 `NOSPLIT` 调用图，任一路径超过上限即拒绝链接。
 - **`StackSmall = 128 B` 与 `stackGuard = 928 B`**：正常 Linux/Darwin 上 `stackguard0 = stack.lo + 928`（`-race` 下为 `stack.lo + 1728`）。栈帧不超过 128 B 的函数无需先做减法，直接比较 `SP` 与 `stackguard0`；扣完小帧仍稳停在 800 B `NOSPLIT` 禁区之上。
 - **三档序言汇编（AMD64 下 `R14` 持当前 `g`，`16(R14)` 即 `g.stackguard0`）**：小帧（`<= 128 B`）仅 `CMPQ SP, 16(R14)` + `JLS morestack` 两条指令；中帧（`129–4096 B`）先 `LEAQ -(framesize - 128)(SP), R12` 再与 `16(R14)` 比较；超大帧（`> 4096 B`）先查 `stackguard0 == stackPreempt` 再用无下溢减法比较 `SP - stackguard0` 与 `framesize - 128`。
@@ -288,11 +288,11 @@ C 编译器不生成 Go 序言也不提供精确指针图，因此每次 Go 调 
 
 第二起揭示了 Go 1.19 全局均值策略在大型微服务车队里的失效。2023 年 6 月 `golang/go#61052` 披露了一个 15,000 核 Go 线上服务的剖析 [[26]](https://github.com/golang/go/issues/61052)：总栈内存从未超过 16 MiB，栈增长却吃掉接近 10% 集群 CPU（折合约 1,500 核）；补采起始栈指标后发现，99% 的时间里 `startingStackSize` 仍被空闲协程压在 2 KiB。团队通过内部链接禁用 `adaptivestackstart` 与 `shrinkstack` 并将初始栈调至 16 KiB 后，`copystack` CPU 下降 7%，全进程栈内存仅从 16 MiB 升至 50 MiB [[26]](https://github.com/golang/go/issues/61052)。
 
-2026 年 3 月 `golang/go#77893` 进一步公布了覆盖约 600 个生产 Go 服务的全车队测量 [[27]](https://github.com/golang/go/issues/77893)：核加权 `runtime.newstack` 成本高达全车队 CPU 的 3.9%（对比 GC 为 7.3%），509/600 个服务超过 1%、334/600 个服务超过 3%，前 10 大服务（占 33% 车队算力）全部超过 2% 且平均达 4.3%。明细表中 Service 11 的请求协程栈均值 24.9 KiB、P50 为 26.6 KiB、P99 达 31.4 KiB（100% 大于 4 KiB、80.7% 大于 24 KiB），全局 `startingStackSize` 依然卡在 4 KiB；按服务覆写至 16 KiB 或 32 KiB 后 CPU 大幅回落，单机栈内存增量普遍低于 200 MB。截至 Go 1.26，运行时尚未提供公开的初始栈配置接口，社区仍在 `#77893` 讨论按 P75 分位数或排除长驻空闲协程改进采样 [[27]](https://github.com/golang/go/issues/77893)。
+2026 年 3 月 `golang/go#77893` 进一步公布了覆盖约 600 个生产 Go 服务的全车队测量 [[27]](https://github.com/golang/go/issues/77893)：核加权 `runtime.newstack` 成本高达全车队 CPU 的 3.9%（对比 GC 为 7.3%），509/600 个服务超过 1%、334/600 个服务超过 3%，前 10 大服务（占 33% 车队算力）全部超过 2% 且平均达 4.3%。明细表中 Service 11 在 CPU profile 统计到的实际触发扩栈协程中，栈均值达 24.9 KB、P50 为 26.6 KB、P99 达 31.4 KB（100% ≥ 4 KB、80.7% ≥ 24 KB），而包含大量闲置小协程的全局 `startingStackSize` 依然卡在 4 KB；按服务覆写至 16 KiB 或 32 KiB 后 CPU 大幅回落，单机栈内存增量普遍低于 200 MB。截至 Go 1.26，运行时尚未提供公开的初始栈配置接口，社区仍在 `#77893` 讨论按 P75 分位数或排除长驻空闲协程改进采样 [[27]](https://github.com/golang/go/issues/77893)。
 
 ### 【公开事故】Fluent Bit 升级 Go 1.21 触发 `fatal: morestack on g0`：cgo 回调的栈界漂移
 
-2023 年 9 月 `golang/go#62440` 记录了一起特殊栈边界回归 [[30]](https://github.com/golang/go/issues/62440)：嵌入 Go 插件的 Fluent Bit 流水线在 Go 1.20 下稳定运行，升级至 Go 1.21 后在 `linux/amd64` 启动不久即以 `fatal: morestack on g0` 崩溃。根因位于外部 C 线程回调 Go 的 `cgocallback` 路径：Go 1.21 在部分回调重入场景下未重新同步 `m.g0.stack` 上下边界，导致实际 C 栈 `SP` 与 `g0.stackguard0` 错位，进入 Go 运行时序言后误判 `g0` 溢栈并触发 `badmorestackg0` [[18]](https://github.com/golang/go/blob/master/src/runtime/asm_amd64.s)。上游经 CL 585337 与 CL 585935 修复（在 `cgocallback` 中始终刷新栈边界），于 2024 年 5 月回溯至 Go 1.21/1.22 并合入 Go 1.23，Fluent Bit 连续运行 72 小时以上验证消除 [[30]](https://github.com/golang/go/issues/62440)。
+2023 年 9 月 `golang/go#62440` 记录了一起特殊栈边界回归 [[30]](https://github.com/golang/go/issues/62440)：嵌入 Go 插件的 Fluent Bit 流水线在 Go 1.20 下稳定运行，升级至 Go 1.21 后在 `linux/amd64` 启动不久即以 `fatal: morestack on g0` 崩溃。根因在于 Fluent Bit 的 C 协程库（`flb_libco`）在同一 C 线程上以 `malloc` 动态分配并切换协程栈，叠加 Go 1.21 在 `cgocallback` 缓存额外 `M` 后，新分配的协程栈 `SP` 偶发落入旧缓存栈边界内命中快路径而跳过刷新 `m.g0.stack` 上下边界，导致真实 `SP` 与 `g0.stackguard0` 错位并触发 `badmorestackg0` [[18]](https://github.com/golang/go/blob/master/src/runtime/asm_amd64.s)。上游在主干经 CL 584597 修复（在 `cgocallback` 中始终刷新栈边界，合入 Go 1.23），并于 2024 年 5 月分别经 CL 585337 与 CL 585935 回溯至 Go 1.21 与 Go 1.22，Fluent Bit 连续运行 3 天以上验证消除 [[30]](https://github.com/golang/go/issues/62440)。
 
 ### 【示意】深递归溢栈预警与峰值后 8 MiB 栈内存滞留算例
 

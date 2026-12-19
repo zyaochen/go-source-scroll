@@ -48,7 +48,7 @@
 <text x="232.0" y="269.0" font-size="12.2" fill="#2B2D42">d=checkptr=1 跑单测</text>
 <path d="M 449.1 235.5 C 449.5 257.8, 448.4 280.2, 449.2 302.1" fill="none" stroke="#E5DFD3" stroke-width="1.0" stroke-linecap="round" stroke-linejoin="round" opacity="1.0"/>
 <text x="459.0" y="251.0" font-size="12.2" fill="#2B2D42">(*freelist).write 崩溃；修复后</text>
-<text x="459.0" y="269.0" font-size="12.2" fill="#2B2D42">延迟仅变 -0.3%～+1.1%</text>
+<text x="459.0" y="269.0" font-size="12.2" fill="#2B2D42">延迟仅变 -1.5%～+1.1%</text>
 <path d="M 676.2 236.3 C 675.2 257.8, 676.5 280.2, 676.0 302.3" fill="none" stroke="#E5DFD3" stroke-width="1.0" stroke-linecap="round" stroke-linejoin="round" opacity="1.0"/>
 <text x="686.0" y="251.0" font-size="12.2" fill="#2B2D42">未对齐转换与 [maxAlloc] 巨型数</text>
 <text x="686.0" y="269.0" font-size="12.2" fill="#2B2D42">组强转跨堆对象</text>

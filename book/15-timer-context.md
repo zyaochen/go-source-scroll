@@ -95,7 +95,7 @@ type timeTimer struct {          // 112 B: 包 time 视图仅见前两字段 c �
 这套布局包含三处硬件与分配器考量：
 
 - **4 叉堆子节点对齐单条 64 B 缓存行**：`const timerHeapN = 4`。节点 $`i`$ 的 4 个子节点落在连续区间 `heap[4*i+1 : 4*i+5]`，共 $`4 \times 16 = 64\text{ B}`$，父下标为 `(i - 1) / 4`。`siftDown` 每跳一次即可把 4 个候选 `when` 随同一条缓存行拉入 L1，并将树高压缩为二叉堆的一半（$`\log_4 N = \frac{1}{2}\log_2 N`$）。
-- **`NewTimer` 占 256 B（3 次分配），`AfterFunc` 仅 112 B（1 次分配）**：`time.Time` 占 24 B（含指针字段 `*Location`），因此 `make(chan time.Time, 1)` 在 `makechan` 走含指针分支（见 [GS-13](./13-channel.md)），拆成 `hchan`（112 B）与 1 槽缓冲（24 B 落入 32 B 分级）两次分配，叠加上 `new(timeTimer)` 的 112 B 共 256 B（10,000 个占 2.44 MiB） [[2]](https://github.com/golang/go/blob/go1.26.1/src/time/sleep.go)。`time.AfterFunc` 无通道仅分配 1 个 `timeTimer`（112 B，10,000 个占 1.07 MiB）；`time.Sleep` 则将单个 `*timer` 缓存在 `gp.timer` 终生复用，后续休眠零堆分配。
+- **`NewTimer` 占 248 B（3 次分配），`AfterFunc` 仅 112 B（1 次分配）**：`time.Time` 占 24 B（含指针字段 `*Location`），因此 `make(chan time.Time, 1)` 在 `makechan` 走含指针分支（见 [GS-13](./13-channel.md)），拆成 `hchan`（112 B）与 1 槽缓冲（24 B 落入 class 3 的 24 B 分级）两次分配共 136 B，叠加上 `new(timeTimer)` 的 112 B 共 248 B（10,000 个占 2.37 MiB；若另配长度为 10,000 的 `[]*time.Timer` 切片 80 KiB 则合计 2.44 MiB） [[2]](https://github.com/golang/go/blob/go1.26.1/src/time/sleep.go)。`time.AfterFunc` 无通道仅分配 1 个 `timeTimer`（112 B，10,000 个占 1.07 MiB）；`time.Sleep` 则将单个 `*timer` 缓存在 `gp.timer` 终生复用，后续休眠零堆分配。
 - **`p.timers` 恰好占 64 B**：将 `len`、`zombies`、`minWhenHeap`、`minWhenModified` 全部原子化，使调度器与其他 P 的 `wakeTime()` 探测几乎不碰 `ts.mu`。
 
 ![4 叉堆四子项占 64 B，恰好装进单条缓存行](assets/15-timer-context/fig-02.svg)
@@ -209,8 +209,8 @@ $$
 | `BenchmarkStop/impl=chan-14`（14 P 并发） | 37.39 ns/op | 79.27 ns/op | 快 2.12× | 创建与停止全程不碰 `p.timers.mu` |
 | `BenchmarkStop/impl=func-14`（`AfterFunc`） | 49.19 ns/op | 47.53 ns/op | 基本持平 | `isChan=false` 两条路径均入堆 |
 | `BenchmarkReset/impl=chan-14`（热重置） | 4.27 ns/op | 2.37 ns/op | 慢 1.80×（+1.9 ns） | 新增 `sendLock` + `seq++` + `timerchandrain` |
-| `10,000 × NewTimer(Hour) + Stop` | 961.0 µs（96.10 ns/个） | 1,278.7 µs（127.87 ns/个） | 快 1.33× | 30,001 分配 / 2.44 MiB；默认 0 次入堆 |
-| `10,000 × AfterFunc(Hour) + Stop` | 720.8 µs（72.08 ns/个） | 749.2 µs（74.92 ns/个） | 基本持平 | 10,001 分配 / 1.07 MiB；全部入堆 |
+| `10,000 × NewTimer(Hour) + Stop` | 961.0 µs（96.10 ns/个） | 1,278.7 µs（127.87 ns/个） | 快 1.33× | 30,001 分配 / 2.44 MiB（含 80 KiB 切片）；默认 0 次入堆 |
+| `10,000 × AfterFunc(Hour) + Stop` | 720.8 µs（72.08 ns/个） | 749.2 µs（74.92 ns/个） | 基本持平 | 10,001 分配 / 1.15 MiB（含 80 KiB 切片，净定时器 1.07 MiB）；全部入堆 |
 | `BenchmarkAdjustTimers10000-14`（标准库） | 248.8 µs（24.88 ns/个） | 216.6 µs（21.66 ns/个） | 近持平 | 10,000 `AfterFunc` 并发压堆、改尾项并全停 |
 | `BenchmarkStartStop1000-14`（标准库） | 20.14 µs（20.14 ns/个） | 18.72 µs（18.72 ns/个） | 近持平 | 14 P 并行批量建停 1,000 个函数定时器 |
 
@@ -364,7 +364,7 @@ go func() {
 - 异步抢占、`sysmon` 10 ms 巡检与 `netpoller` 网络轮询器：[GS-12｜调度同步｜抢占、sysmon 与 netpoller](./12-preemption-sysmon.md)
 - `hchan` 112 B 布局（含 `timer` 与 `bubble` 指针）及 `selectgo` 锁序：[GS-13｜调度同步｜channel：从 hchan 到无锁化](./13-channel.md)
 - `sync.Mutex`、`WaitGroup`、`atomic` 与 `sync.Pool`：[GS-14｜调度同步｜Mutex、WaitGroup、atomic、Pool](./14-sync-primitives.md)
-- `mspan` 尺寸分级（24 B `time.Time` 缓冲为何落入 32 B 分级）：[GS-16｜内存与GC｜分配器：mspan、mcache、mcentral、mheap](./16-memory-allocator.md)
+- `mspan` 尺寸分级（24 B `time.Time` 缓冲落入 class 3 的 24 B 槽位）：[GS-16｜内存与GC｜分配器：mspan、mcache、mcentral、mheap](./16-memory-allocator.md)
 - `runtime/metrics`、`pprof` 与 `go tool trace` 实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 - Go 1.25 `testing/synctest` 虚拟时钟泡泡与 `-race` 检测原理：[GS-22｜工具链与演进｜race detector、perf 与 testing 的内部](./22-race-perf-testing.md)
 
@@ -401,7 +401,7 @@ go func() {
 
 [11] The Go Authors. Go 1.14 Release Notes: Runtime internal timers (2020) [https://go.dev/doc/go1.14](https://go.dev/doc/go1.14)
 
-[12] Nathan VanBenschoten et al. golang/go#38860: runtime: CPU bound goroutines cause unnecessary timer latency (2020) [https://github.com/golang/go/issues/38860](https://github.com/golang/go/issues/38860)
+[12] Chris Hines et al. golang/go#38860: runtime: CPU bound goroutines cause unnecessary timer latency (2020) [https://github.com/golang/go/issues/38860](https://github.com/golang/go/issues/38860)
 
 [13] Ian Lance Taylor. Go Commit 9b90491e (CL 232199): runtime: steal timers from running P's (2020) [https://github.com/golang/go/commit/9b90491e4a1f98a5b431a49cbf9cbefa18adc883](https://github.com/golang/go/commit/9b90491e4a1f98a5b431a49cbf9cbefa18adc883)
 
@@ -437,9 +437,9 @@ go func() {
 
 [29] Kubernetes Contributors. kubernetes/kubernetes#139823: kubelet memory growth: startPodSync context memory leak on every SyncPod (2026) [https://github.com/kubernetes/kubernetes/issues/139823](https://github.com/kubernetes/kubernetes/issues/139823)
 
-[30] Michael Weiss et al. kubernetes/kubernetes#139850: kubelet startPodSync: reuse the previous context to fix memory leak regression (2026) [https://github.com/kubernetes/kubernetes/pull/139850](https://github.com/kubernetes/kubernetes/pull/139850)
+[30] Mike Robbins. kubernetes/kubernetes#139850: kubelet startPodSync: reuse the previous context to fix memory leak regression (2026) [https://github.com/kubernetes/kubernetes/pull/139850](https://github.com/kubernetes/kubernetes/pull/139850)
 
-[31] Brad Fitzpatrick. grpc/grpc-go#528: goroutine leaks in stream.NewClientStream (2016) [https://github.com/grpc/grpc-go/issues/528](https://github.com/grpc/grpc-go/issues/528)
+[31] Brad Fitzpatrick. grpc/grpc-go#528: goroutine leaks (2016) [https://github.com/grpc/grpc-go/issues/528](https://github.com/grpc/grpc-go/issues/528)
 
 [32] draveness. Go 语言设计与实现（截至 Go 1.14，[books] 源码地图） (2020) [https://draven.co/golang/](https://draven.co/golang/)
 

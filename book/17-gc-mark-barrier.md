@@ -12,7 +12,7 @@
 
 ## 导读 · 先给结论
 
-- **混合写屏障终结了 STW 与协程数量的线性耦合**：Go 1.5–1.7 的 Dijkstra 插入写屏障仍需在 STW2 重扫所有活跃 goroutine 栈，百万协程下停顿可达 10–100 ms [[7]](https://github.com/golang/proposal/blob/master/design/17503-eliminate-rescan.md)。Go 1.8 改用结合 Yuasa 删除语义与 Dijkstra 插入语义的混合写屏障并配合分配即标黑，每个栈只需在并发期单独停顿扫描一次即永久保持黑色，STW 降至通常低于 0.1 ms（100 µs），常见低至 0.01 ms（10 µs） [[8]](https://go.dev/doc/go1.8)。
+- **混合写屏障终结了 STW 与协程数量的线性耦合**：Go 1.5–1.7 的 Dijkstra 插入写屏障仍需在 STW2 重扫所有活跃 goroutine 栈，高活跃协程服务中停顿可达数十至数百毫秒 [[7]](https://github.com/golang/proposal/blob/master/design/17503-eliminate-rescan.md)。Go 1.8 改用结合 Yuasa 删除语义与 Dijkstra 插入语义的混合写屏障并配合分配即标黑，每个栈只需在并发期单独停顿扫描一次即永久保持黑色，STW 降至通常低于 0.1 ms（100 µs），常见低至 0.01 ms（10 µs） [[8]](https://go.dev/doc/go1.8)。
 - **写屏障快路径靠每 P 512 槽位缓冲摊平成本**：`runtime/mwbbuf.go` 为每个 P 维护 512 个指针（64 位下 4,096 B）的 `wbBuf` [[23]](https://github.com/golang/go/blob/master/src/runtime/mwbbuf.go)。汇编快路径 `gcWriteBarrier` 不破坏通用寄存器、不持锁，每次混合写追加被覆盖旧指针与新指针 2 个槽位，攒满 256 次写入才切系统栈批量刷入工作队列。
 - **现代 Go 服务的 GC 尾延迟主角已经变成 Mark Assist**：Pacer 为后台标记预留 25% 的 `GOMAXPROCS` CPU 预算 [[4]](https://docs.google.com/document/d/1wmjrocXIWTr1JxU-3EQBI6BK6KgtiFArkG47XK73xIQ/edit)[[24]](https://github.com/golang/go/blob/master/src/runtime/mgcpacer.go)。当分配速率把剩余堆跑道压缩到 20.0 MiB 或 5.0 MiB 时，单次 2.0 MiB 分配即可触发 60.0 ms 乃至 160.0 ms 的同步阻塞；CockroachDB 在 30k QPS 下曾因此出现 P50 为 2.0 ms、P99 达 70.0 ms 的长尾尖刺 [[29]](https://github.com/golang/go/issues/56966)。
 - **GOGC 控制相对倍率，GOMEMLIMIT 才提供容器级软上限**：Go 1.18 起目标堆公式计入栈与全局根集合，即 $`\text{Target} = L + (L + R) \times \frac{\text{GOGC}}{100}`$ [[16]](https://go.dev/doc/go1.18)[[19]](https://go.dev/doc/gc-guide)。对 4.0 GiB 活堆跑在 6.0 GiB 容器内的服务，`GOGC=100` 会把目标推到 8.0 GiB 触发 OOM；Go 1.19 的 `GOMEMLIMIT` 扣除 3% 裕量将堆目标压回 4.947 GiB，并用 50% CPU 漏桶把误配下的最坏减速限制在 2× 以内 [[15]](https://github.com/golang/proposal/blob/master/design/48409-soft-memory-limit.md)[[17]](https://go.dev/doc/go1.19)[[25]](https://github.com/golang/go/blob/master/src/runtime/mgclimit.go)。
@@ -114,7 +114,7 @@ gc 42 @18.412s 3%: 0.032+2.8+0.024 ms clock, 0.25+0.42/5.6/0.0+0.19 ms cpu, 198-
 
 两种经典写屏障各自解决一个漏标条件，却都在 Go 的海量协程栈模型上碰壁：
 
-- **Dijkstra 插入写屏障（Go 1.5–1.7）**：执行 `*slot = ptr` 时把新指针 `ptr` 置灰（`shade(ptr)`），维持堆内强三色不变式 [[1]](https://doi.org/10.1145/359642.359655)。但栈上局部变量读写极高频，加屏障代价过高，Go 1.5–1.7 只给堆写加屏障、不给栈写加屏障。这就带来一个漏洞：并发期栈可能从堆里读出白对象指针再清空堆指针，因此栈在标记期保持永久灰色（permagrey），堆队列排空后还要进入 STW2 重扫全部运行过的活跃栈。Proposal #17503 指出，在活跃协程众多的服务里，STW2 栈重扫耗费 10–100 ms 屡见不鲜，是 Go 1.7 唯一没有上界的 STW 来源；为此引入的「栈屏障」与重扫列表也大幅增加了运行时复杂度，并干扰 GDB 与内核栈回溯 [[7]](https://github.com/golang/proposal/blob/master/design/17503-eliminate-rescan.md)。
+- **Dijkstra 插入写屏障（Go 1.5–1.7）**：执行 `*slot = ptr` 时把新指针 `ptr` 置灰（`shade(ptr)`），维持堆内强三色不变式 [[1]](https://doi.org/10.1145/359642.359655)。但栈上局部变量读写极高频，加屏障代价过高，Go 1.5–1.7 只给堆写加屏障、不给栈写加屏障。这就带来一个漏洞：并发期栈可能从堆里读出白对象指针再清空堆指针，因此栈在标记期保持永久灰色（permagrey），堆队列排空后还要进入 STW2 重扫全部运行过的活跃栈。Proposal #17503 指出，在活跃协程众多的服务里，STW2 栈重扫耗费数十至数百毫秒屡见不鲜，是 Go 1.7 唯一没有上界的 STW 来源；为此引入的「栈屏障」与重扫列表也大幅增加了运行时复杂度，并干扰 GDB 与内核栈回溯 [[7]](https://github.com/golang/proposal/blob/master/design/17503-eliminate-rescan.md)。
 - **Yuasa 删除写屏障（SATB，1990）**：覆盖 `*slot = ptr` 前把被覆盖旧指针 `*slot` 置灰（`shade(*slot)`），保住标记起点快照时的全部存活路径，维持弱三色不变式 [[2]](https://doi.org/10.1016/0164-1212%2890%2990084-Y)。它免除了标记末尾的栈重扫，但前提是标记开始前在 STW1 内一次性扫描或快照全部栈——在 Go 拥有数十万乃至百万协程栈的规模下，这只是把 100 ms 停顿从 STW2 搬到了 STW1。
 
 ### 2.2 Go 1.8 混合写屏障的证明逻辑与四个边界情形
@@ -136,7 +136,7 @@ writePointer(slot, ptr):
 3. **灰栈 → 黑堆**：尚未扫黑的灰栈把自己独有的白对象指针写入黑堆对象 A 时，因当前栈为灰色，`shade(ptr)` 触发将其置灰；一旦该栈扫完变黑，栈上已不含未受保护的白指针，不再需要 `shade(ptr)`。
 4. **跨栈直接拷贝（channel 发送与 `go` 启动协程）**：运行时在这两处唯一允许跨栈拷贝指针的路径上显式补齐写屏障——channel 发送只要源栈或目标栈任一为灰就执行 `shade(ptr)`，`go` 语句新建栈天生为黑，只要源栈为灰即执行 `shade(ptr)`。
 
-Go 1.8 借此取消默认栈重扫，STW 停顿从 Go 1.7 的毫秒级压缩到通常低于 0.1 ms（100 µs）、常见低至 0.01 ms（10 µs），Go 1.9 随后彻底删除栈重扫、重扫列表与栈屏障代码 [[8]](https://go.dev/doc/go1.8)。
+Go 1.8 借此取消默认栈重扫，STW 停顿从 Go 1.7 的毫秒级压缩到通常低于 0.1 ms（100 µs）、常见低至 0.01 ms（10 µs） [[8]](https://go.dev/doc/go1.8)，Go 1.9 随后彻底删除栈重扫、重扫列表与栈屏障代码。
 
 ![混合写屏障结合插入与删除语义彻底消除栈重扫](assets/17-gc-mark-barrier/fig-04.svg)
 
@@ -323,7 +323,7 @@ STW 降到亚毫秒后，两起公开案例揭示了 Mark Assist 如何接棒成
 
 第一起是 Twitch API 前端网关（Ross Engers，2019 年 4 月） [[27]](https://blog.twitch.tv/en/2019/04/10/go-memory-ballast-how-i-learnt-to-stop-worrying-and-love-the-heap/)。刷新风暴带来平时 20× 的请求洪峰，STW 仅个位数毫秒，API P99 却高出数百毫秒，trace 指向高频 GC 期间的 Mark Assist。当时尚未有 `GOMEMLIMIT`，团队启动时分配 10 GiB 未写入的零值 `make([]byte, 10<<30)` 虚拟内存压舱石（不占物理页 RSS、无指针不增扫描成本），将下次 GC 触发线垫高到 20 GiB，上线后前端 CPU 下降约 30%、峰值 P99 延迟下降约 45% [[27]](https://blog.twitch.tv/en/2019/04/10/go-memory-ballast-how-i-learnt-to-stop-worrying-and-love-the-heap/)。Go 1.19 起 `GOMEMLIMIT` 已用原生机制取代了压舱石。
 
-第二起是 CockroachDB 团队在 `golang/go#56966`（2022 年 11 月）提交的可复现压测报告 [[29]](https://github.com/golang/go/issues/56966)：客户端建立 $`O(10\text{k})`$ 条 SQL 连接（每连接 2 协程）并以 30k QPS 执行 $`O(1\text{ KiB})`$ 读写时，P50 仅 2.0 ms，P99 却跳升至 70.0 ms（`kv95` 在 Go 1.19.1 测得 73.4 ms ± 43%，Go 1.17.11 测得 54.5 ms ± 46%）。手工屏蔽 Mark Assist 后，两版 P99 立即回落至 3.9 ms 与 2.5 ms。根因在于总 Assist CPU 虽仅 2%–7%，但两万余协程里大量协程在网络/磁盘 I/O 休眠前手里锁着未花完的正 `gcAssistBytes`（仅退出时才退回全局池），导致活跃分配协程无信用可偷、反复落入 `assistQueue` 队尾等待 [[29]](https://github.com/golang/go/issues/56966)。团队还观察到 `GOGC=off` + `GOMEMLIMIT` 虽降频但在临界触发时 Assist 尖刺更陡；该报告直接促成了 Go 1.21 用 4 周期最大 `consMark` 提前触发标记的改造 [[18]](https://go.dev/doc/go1.21)[[24]](https://github.com/golang/go/blob/master/src/runtime/mgcpacer.go)。
+第二起是 CockroachDB 团队在 `golang/go#56966`（2022 年 11 月）提交的可复现压测报告 [[29]](https://github.com/golang/go/issues/56966)：客户端建立 $`O(10\text{k})`$ 条 SQL 连接（每连接 2 协程）并以 30k QPS 执行 $`O(1\text{ KiB})`$ 读写时，P50 仅 2.0 ms，P99 却跳升至 70.0 ms（`kv95` 在 Go 1.19.1 测得 73.4 ms ± 43%，Go 1.17.11 测得 54.5 ms ± 46%）。手工屏蔽 Mark Assist 后，两版 P99 立即回落至 3.9 ms 与 2.5 ms。根因在于稳态 Pacer 紧贴零 Assist 边缘排程，而大量连接协程栈体积波动引入的噪声使 Assist CPU 虽仅徘徊在 2%–7%，却在并发标记期把高延迟集中打到前景分配协程（此外，双方在后续讨论中也怀疑每协程局部 `g.gcAssistBytes` 信用碎片化可能加剧尖刺，但尚未实证确认） [[29]](https://github.com/golang/go/issues/56966)。团队实测调高 `GOGC` 或配合 `GOMEMLIMIT` 虽能减少 GC 次数，但单次 GC 期间的尾延迟冲击基本不变；该报告直接促成了 Go 1.21 用 4 周期最大 `consMark` 提前触发标记的改造（CockroachDB 复测 2 万连接、50k QPS 场景 P99 从 Go 1.20 的 67.1 ms 降至 Go 1.21 的 25.2 ms） [[18]](https://go.dev/doc/go1.21)[[24]](https://github.com/golang/go/blob/master/src/runtime/mgcpacer.go)[[29]](https://github.com/golang/go/issues/56966)。
 
 ### 【公开事故】Discord Read States：低分配大缓存仍每 2 分钟抖动
 

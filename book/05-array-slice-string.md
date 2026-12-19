@@ -164,7 +164,7 @@ Go 1.18 之前，`growslice` 在 1,024 处设硬断崖：`oldCap < 1024` 翻倍�
 | `[]int64`（8 B，`noscan`） | 20 次 / 281.2 KiB（3.60×） | 19 次 / 253.2 KiB（3.24×） | 17 次（16 堆）/ 253.2 KiB（3.24×） | 12,288（`0→4→8→16…`） |
 | `[]string`（16 B，`scan`） | 19 次 / 601.1 KiB（3.85×） | 18 次 / 474.3 KiB（3.04×） | 17 次（16 堆）/ 474.2 KiB（3.04×） | 11,264（`0→2→4→…→71→143…`） |
 
-再看「已有 `len(a) = 10,000`（`make([]int64, 10000)`，初容 10,000、底层 80.0 KiB），再连续 `append` $`n`$ 次」的精确算例（Go 1.26，`calc/05.py` 输出与 Go 1.26.1 实测完全一致）：
+再看「已有 `len(a) = 10,000`（`make([]int64, 10000)`，初容 10,000、载荷 78.1 KiB / 80,000 B，按 8 KiB 页圆整占 80.0 KiB），再连续 `append` $`n`$ 次」的精确算例（Go 1.26，`calc/05.py` 输出与 Go 1.26.1 实测完全一致）：
 
 | 续写次数 $`n`$ | 最终 `len` | 重分配次数 | 最终 `cap` | 累计新分配堆内存 | 累计 `memmove` 搬迁字节 | 尾部未用容量占比 | 容量演化轨迹 |
 |---|---|---|---|---|---|---|---|
@@ -352,11 +352,11 @@ go build -gcflags=all=-d=variablemakehash=n ./...
 
 2016 年 3 月 30 日，Allegro 工程师 Łukasz Drumiński 与 Tomasz Janiszewski 复盘了高并发 HTTP 缓存服务的 Go 落地历程 [[27]](https://blog.allegro.tech/2016/03/writing-fast-cache-service-in-go.html)：目标 10,000 RPS（5,000 写 + 5,000 读）、载荷 ≤ 500 B 留存 ≥ 10 分钟、不含网络耗时均值 < 5 ms、P99.9 < 10 ms、P99.999 < 400 ms。
 
-使用标准含指针结构灌满数百万条目后，一个完全不碰缓存的静态 JSON 接口在 10,000 RPS 下延迟从空缓存时的最大 10 ms 跃升至超过 1 秒（P99）；监控显示堆上超过 4,000 万对象，GC 标记扫描单轮耗时超过 4 秒 [[27]](https://blog.allegro.tech/2016/03/writing-fast-cache-service-in-go.html)（GC 停顿与 Mark Assist 机制见 [GS-17](./17-gc-mark-barrier.md)）。团队据此利用 Go 1.5 无指针 Map 免扫描特性（`issue-9477`）打造并开源 `BigCache`：条目序列化后追加进分片大 `[]byte`，外层用无指针 `map[uint64]uint32` 存哈希到字节偏移，整块数据归入 `noscan` 绕开 GC 追扫，满足毫秒级 SLA。
+使用标准含指针结构灌满数百万条目后，一个完全不碰缓存的静态 JSON 接口在 10,000 RPS 下延迟从空缓存时的最大 10 ms 跃升至超过 1 秒（P99）；监控显示堆上超过 4,000 万对象，GC 标记扫描单轮耗时超过 4 秒 [[27]](https://blog.allegro.tech/2016/03/writing-fast-cache-service-in-go.html)（GC 停顿与 Mark Assist 机制见 [GS-17](./17-gc-mark-barrier.md)）。团队据此利用 Go 1.5 无指针 Map 免扫描特性（`issue-9477`）打造并开源 `BigCache`：原博客演示用无指针 `map[int]int`（开源实现采用 `map[uint64]uint32`）存键哈希到分片大 `[]byte` 的字节偏移，整块数据归入 `noscan` 绕开 GC 追扫，满足毫秒级 SLA。
 
-### 【公开事故】OpenTelemetry Go HTTP 埋点（`opentelemetry-go-contrib#6315`，2024-11 ～ 2026-01）：`parseRequestLine` 子串钉死 HTTP 缓冲致慢速 OOM
+### 【公开事故】OpenTelemetry Go HTTP 埋点（`opentelemetry-go-contrib#6315`，2024-11 起持续追踪）：`parseRequestLine` 子串钉死 HTTP 缓冲致慢速 OOM
 
-2024 年 11 月起，多位使用 `otelhttp v0.56.0`、`otel v1.31.0` 与 Go 1.23.2 的用户在 `open-telemetry/opentelemetry-go-contrib#6315` 报告堆内存持续数天至 30 天慢速爬坡直至容器 OOMKill [[28]](https://github.com/open-telemetry/opentelemetry-go-contrib/issues/6315)。2025 年 6 月至 2026 年 1 月社区定位出关键子串钉死链条：Go `net/http` 的 `parseRequestLine` 用 `strings.Cut` 拆分请求行，切出的 HTTP Method、路径与版本等短串直接指向原 HTTP 请求缓冲；一旦监控埋点未克隆即存入长期累积指标属性，整块请求缓冲就被这根 16 B 字符串头永久钉在活堆 [[28]](https://github.com/open-telemetry/opentelemetry-go-contrib/issues/6315)。解法是将已知枚举方法映射回静态常量，未知动态串入表前调 `strings.Clone` [[8]](https://go.dev/doc/go1.18)。
+2024 年 11 月起，先有使用 `otelhttp v0.56.0`、`otel v1.31.0` 与 Go 1.23.2 的用户在 `open-telemetry/opentelemetry-go-contrib#6315` 报告堆内存持续数天慢速爬坡，随后多位社区用户反馈类似 30 天级慢速爬坡直至容器 OOMKill [[28]](https://github.com/open-telemetry/opentelemetry-go-contrib/issues/6315)。2025 年 6 月至 2026 年 1 月社区定位出其中一条关键子串钉死链条：Go `net/http` 的 `parseRequestLine` 用 `strings.Cut` 拆分请求行，切出的 HTTP Method、路径与版本等短串直接指向原 HTTP 请求缓冲；一旦监控埋点（如 `standardizeHTTPMethod`）未克隆即存入长期累积指标属性，整块请求缓冲就被这根 16 B 字符串头钉在活堆 [[28]](https://github.com/open-telemetry/opentelemetry-go-contrib/issues/6315)。截至 2026 年 12 月该 Issue 仍为开启状态（针对该路径的 PR #9476 于 2026 年 10 月未合入关闭），社区讨论的规避解法是将已知枚举方法映射回静态常量，未知动态串入表前调 `strings.Clone` [[8]](https://go.dev/doc/go1.18)。
 
 ### 【示意】16 B 子串钉死 256 KiB 响应缓冲与 `unsafe.String` 复用覆写对照
 

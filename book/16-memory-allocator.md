@@ -283,7 +283,7 @@ $$
 | 33 B（`noscan`） | `small-noscan` | 5 | 48 B | 1 | 170 | 32 B | 48.2 B | 31.5% |
 | 65 B（`noscan`） | `small-noscan` | 7 | 80 B | 1 | 102 | 32 B | 80.3 B | 19.1% |
 | 257 B（`noscan`） | `small-noscan` | 19 | 288 B | 1 | 28 | 128 B | 292.6 B | 12.2% |
-| 512 B（`scan`，无 header） | `small-scan-noheader` | 26 | 512 B | 1 | 16 | 0 B | 512.0 B | 0.0% |
+| 512 B（`scan`，无 header，含页尾元数据） | `small-scan-noheader` | 26 | 512 B | 1 | 15 | 256 B（另有 256 B 元数据） | 546.1 B | 6.3% |
 | 513 B（`scan`，+8 B header） | `small-scan-header` | 27 | 576 B | 1 | 14 | 128 B | 585.1 B | 12.3% |
 | 520 B（`noscan`） | `small-noscan` | 27 | 576 B | 1 | 14 | 128 B | 585.1 B | 11.1% |
 | 569 B（`scan`，+8 B 跨档） | `small-scan-header` | 28 | 640 B | 1 | 12 | 512 B | 682.7 B | 16.7% |
@@ -293,7 +293,7 @@ $$
 | 32,761 B（大对象门槛，4 页） | `large` | 0 | 32,768 B | 4 | 1 | 0 B | 32,768.0 B | 0.0% |
 | 32,769 B（大对象跨页悬崖，5 页） | `large` | 0 | 40,960 B | 5 | 1 | 0 B | 40,960.0 B | 20.0% |
 
-三条悬崖一目了然：第一，32 B → 33 B 直接越过 class 4（32 B）跳进 class 5（48 B），单对象多花 15 B、浪费升至 31.5%；第二，Go 1.22+ 对含指针对象以 512 B 为界追加 8 B 头部，令 512 B → 513 B 浪费从 0.0% 跳到 12.3%，而 569 B 含指针对象经 $`569 + 8 = 577 > 576`$ 被迫跨进 640 B 档（尾浪费 512 B），等效占 682.7 B（浪费 16.7%）；第三，32,768 B → 32,769 B 跨出 4 页边界，大对象按 8 KiB 整页取整到 5 页（40,960 B），白白丢掉 8,191 B（20.0%）。高基数缓存结构体调整字段顺序去掉对齐空洞、把体积压回 32 B / 64 B / 512 B / 32 KiB 整数边界，往往零改动逻辑就能省下 15%–30% 堆内存。
+三条悬崖一目了然：第一，32 B → 33 B 直接越过 class 4（32 B）跳进 class 5（48 B），单对象多花 15 B、浪费升至 31.5%；第二，Go 1.22+ 对含指针对象以 512 B 为界追加 8 B 头部，令 512 B（计入页尾元数据 15 槽，浪费 6.3%）→ 513 B 浪费跳到 12.3%，而 569 B 含指针对象经 $`569 + 8 = 577 > 576`$ 被迫跨进 640 B 档（尾浪费 512 B），等效占 682.7 B（浪费 16.7%）；第三，32,768 B → 32,769 B 跨出 4 页边界，大对象按 8 KiB 整页取整到 5 页（40,960 B），白白丢掉 8,191 B（20.0%）。高基数缓存结构体调整字段顺序去掉对齐空洞、把体积压回 32 B / 64 B / 512 B / 32 KiB 整数边界，往往零改动逻辑就能省下 15%–30% 堆内存。
 
 ### 4.2 Go 1.26.1 实测：`runtime.MemStats` 对照与 Span 钉死验证
 
@@ -322,7 +322,7 @@ $$
 \text{GoPhysical} \approx \text{Sys} - \text{HeapReleased}
 $$
 
-若操作系统报告的进程 RSS 显著大于 `Sys - HeapReleased`，差值只可能来自三处：cgo / `mmap` 堆外内存、Linux 尚未回收的 `MADV_FREE` 懒归还页，或 Go 1.24 回归案例中「被误触页提前提交的虚拟保留区」（详见 [GS-20](./20-runtime-metrics-trace.md) 与 [SRE-System · 虚拟内存与 OOM](https://zyaochen.github.io/sre-system/03-virtual-memory-oom/)）。另需注意，`runtime.ReadMemStats` 会短暂触发 STW（Go 1.9 后通常低于 0.1 ms），线上高频采集首选无 STW 的 `runtime/metrics`（Go 1.16 引入） [[8]](https://go.dev/doc/go1.16)。
+若操作系统报告的进程 RSS 显著大于 `Sys - HeapReleased`，常见差值来源包括 cgo / `mmap` 堆外内存、Linux 尚未回收的 `MADV_FREE` 懒归还页、内核透明大页（THP）合并导致的粗粒度回收滞后，或 Go 1.24 回归案例中「被误触页提前提交的虚拟保留区」（详见 [GS-20](./20-runtime-metrics-trace.md) 与 [SRE-System · 虚拟内存与 OOM](https://zyaochen.github.io/sre-system/03-virtual-memory-oom/)）。另需注意，`runtime.ReadMemStats` 会短暂触发 STW（Go 1.9 后通常低于 0.1 ms），线上高频采集首选无 STW 的 `runtime/metrics`（Go 1.16 引入） [[8]](https://go.dev/doc/go1.16)。
 
 ---
 
@@ -344,7 +344,7 @@ Michael Knyszek 与 Austin Clements 在 Proposal #35112 中公开了来自 Kuber
 
 2019 年 2 月发布的 Go 1.12 在 Linux 上将释放空闲内存的系统调用默认从 `MADV_DONTNEED` 改为 `MADV_FREE` [[4]](https://go.dev/doc/go1.12)。按照 Linux 内核语义，`MADV_FREE` 只给页表打上「内存紧张时可丢弃」的懒标记，在宿主机尚未出现物理内存压力之前，既不立刻解除物理页映射、也不扣减进程的 RSS 统计——只有等到内核缺页回收时才真正收回 [[26]](https://github.com/golang/go/issues/42330)。
 
-在裸金属单机上，这省去了重新分配时的缺页中断和清零开销；但在 Kubernetes 与容器化生产环境中却引发大面积误报与监控混乱：`top`、cAdvisor 与各类按 RSS 触发弹性扩容或驱逐的控制器持续看到 Go 服务停留在历史峰值内存水位，即便 `HeapAlloc` 已大幅回落且运行时早已调用 `madvise` 释放，运维侧也只得普遍手动注入 `GODEBUG=madvdontneed=1` 绕过。2020 年 11 月，Michael Knyszek 在 `golang/go#42330` 提出并在 Go 1.16 落地回退方案：鉴于 Go 1.13/1.14 的异步清道夫已将 `MADV_DONTNEED` 的吞吐差距压到极小，Linux 默认行为正式切回 `MADV_DONTNEED`，让进程 RSS 重新如实反映物理内存占用 [[8]](https://go.dev/doc/go1.16)。
+在裸金属单机上，这省去了重新分配时的缺页中断和清零开销；但在 Kubernetes 与容器化生产环境中却引发大面积误报与监控混乱：`top`、cAdvisor 与各类按 RSS 触发弹性扩容或驱逐的控制器持续看到 Go 服务停留在历史峰值内存水位，即便 `HeapAlloc` 已大幅回落且运行时早已调用 `madvise` 释放，运维侧也只得普遍手动注入 `GODEBUG=madvdontneed=1` 绕过。2020 年 11 月，Austin Clements 在 `golang/go#42330` 提出并在 Go 1.16 落地回退方案：鉴于 Go 1.13/1.14 的异步清道夫已将 `MADV_DONTNEED` 的吞吐差距压到极小，Linux 默认行为正式切回 `MADV_DONTNEED`，让进程 RSS 重新如实反映物理内存占用 [[8]](https://go.dev/doc/go1.16)。
 
 ### 【公开事故】Datadog 数据处理服务：Go 1.24 `mallocgc` 重构引发跨数百 Pod 的 20% RSS 上涨
 
@@ -456,11 +456,11 @@ $$
 
 [23] Kubernetes SIG Scalability. API call latencies regressed due to upgrade to golang 1.12 (#75833) (2019) [https://github.com/kubernetes/kubernetes/issues/75833](https://github.com/kubernetes/kubernetes/issues/75833)
 
-[24] Michael Knyszek (Go Issue #28479). runtime: mheap.lock contention on span free (2018) [https://github.com/golang/go/issues/28479](https://github.com/golang/go/issues/28479)
+[24] lni (Go Issue #28479). runtime: make([]byte, n) becomes much slower compared with go 1.11.1 (2018) [https://github.com/golang/go/issues/28479](https://github.com/golang/go/issues/28479)
 
 [25] Michael Knyszek (Go Issue #37487). runtime: improve mcentral scalability (2020) [https://github.com/golang/go/issues/37487](https://github.com/golang/go/issues/37487)
 
-[26] Michael Knyszek (Go Issue #42330). runtime: default to MADV_DONTNEED on Linux (2020) [https://github.com/golang/go/issues/42330](https://github.com/golang/go/issues/42330)
+[26] Austin Clements (Go Issue #42330). runtime: default to MADV_DONTNEED on Linux (2020) [https://github.com/golang/go/issues/42330](https://github.com/golang/go/issues/42330)
 
 [27] Nayef Ghattas (Datadog Engineering). How we tracked down a Go 1.24 memory regression across hundreds of pods (2025) [https://www.datadoghq.com/blog/engineering/go-memory-regression/](https://www.datadoghq.com/blog/engineering/go-memory-regression/)
 

@@ -251,7 +251,7 @@ func contentEscapes(x unsafe.Pointer) {
 }
 ```
 
-2023 年 8 月 Go 1.21 合并 CL 408826：将 `ValueOf(i any)` 简化为直接调用可内联的 `unpackEface(i)`，不再强制 `escapes(i)`，绝大多数只读操作允许底层值留在栈上 [[8]](https://go.dev/doc/go1.21)[[21]](https://github.com/golang/go/blob/master/src/reflect/value.go)。同时，强制逃逸下沉到 Go 1.26.1 `reflect/value.go` 中真正会丢失指针追踪的六类具体路径：
+2023 年 8 月发布的 Go 1.21 引入 CL 408826（2023 年 5 月合入主干）：将 `ValueOf(i any)` 简化为判空后直接调用可内联的 `unpackEface(i)`，不再强制 `escapes(i)`，绝大多数只读操作允许底层值留在栈上 [[8]](https://go.dev/doc/go1.21)[[21]](https://github.com/golang/go/blob/master/src/reflect/value.go)。同时，强制逃逸下沉到 Go 1.26.1 `reflect/value.go` 中真正会丢失指针追踪的六类具体路径：
 
 1. **`Value.Interface()`（`valueInterface`）**：经 `packEface(v)` 与 `makeMethodValue` 仍触发逃逸；Go 1.25 为此新增 `reflect.TypeAssert[T any](v Value) (T, bool)`，凭 `abi.TypeFor[T]()` 直接拷贝目标值，彻底绕过空接口装箱 [[11]](https://go.dev/doc/go1.25)。
 2. **`Value.InterfaceData()`**（已废弃）：转 `[2]uintptr` 前显式调用 `escapes(v.ptr)`。
@@ -342,14 +342,14 @@ $$
 \text{CPU}_{\text{cycle}} = \frac{100.0 + 10.0}{200.0} + 0.002 = 0.552\text{ cpu-s}
 $$
 
-对照 Go 1.26.1 `internal/runtime/gc/sizeclasses.go`：80 B 的 `Order` 恰好命中 size class 7（80 B/obj，102 个/8,192 B span）；多加一个 `int64` 变成 88 B 后跨进 size class 8（96 B/obj，内部浪费 9.1%）；1,024 B 缓冲命中 size class 32（1,024 B/obj，零尾碎片）。用 `calc/03.py` 复算六档场景：
+对照 Go 1.26.1 `internal/runtime/gc/sizeclasses.go`：80 B 的 `Order` 恰好命中 size class 7（80 B/obj，102 个/8,192 B span）；多加一个 `int64` 变成 88 B 后跨进 size class 8（96 B/obj，槽内浪费 8.3%、较请求多分配 9.1%）；1,024 B 缓冲命中 size class 32（1,024 B/obj，零尾碎片）。用 `calc/03.py` 复算六档场景：
 
 | 分配形态与请求速率 | 实际堆尺寸（内部浪费） | 堆分配速率 | GC 触发周期 | GC 频率 | 稳态 GC CPU（核） | 8 核占比 |
 |---|---|---:|---:|---:|---:|---:|
 | 栈分配 `Order`（80 B，1M/s） | 0 B（0.0%） | 0.00 MiB/s | 不因分配触发 | 0.0 次/分 | 0.000 核 | 0.0% |
 | 堆逃逸 `Order`（80 B，100k/s） | 80 B（0.0%） | 7.63 MiB/s | 14.42 s | 4.2 次/分 | 0.038 核 | 0.5% |
 | 堆逃逸 `Order`（80 B，1M/s） | 80 B（0.0%） | 76.29 MiB/s | 1.44 s | 41.6 次/分 | 0.383 核 | 4.8% |
-| 堆逃逸 88 B 结构体（→96 B，1M/s） | 96 B（9.1%） | 91.55 MiB/s | 1.20 s | 49.9 次/分 | 0.459 核 | 5.7% |
+| 堆逃逸 88 B 结构体（→96 B，1M/s） | 96 B（8.3%） | 91.55 MiB/s | 1.20 s | 49.9 次/分 | 0.459 核 | 5.7% |
 | 堆逃逸 1 KiB 缓冲（100k/s） | 1,024 B（0.0%） | 97.66 MiB/s | 1.13 s | 53.3 次/分 | 0.490 核 | 6.1% |
 | 堆逃逸 1 KiB 缓冲（500k/s） | 1,024 B（0.0%） | 488.28 MiB/s | 0.23 s | 266.3 次/分 | 2.450 核 | 30.6% |
 
@@ -432,7 +432,7 @@ Cockroach Labs 工程博客《How to Optimize Garbage Collection in Go》复盘�
 - [ ] **为 `sync.Pool` 归还路径加容量上限与重置检查**：复查每处 `Put(bp)`，归还前执行 `Reset()` / `[:0]` 防止跨请求敏感数据残留，并丢弃超阈值（如 > 64 KiB）的离群大缓冲避免池内存膨胀。
 - [ ] **排查热路径反射是否踩中 `Value.Interface()` 或六处强逃点**：grep 热路径 `reflect.` 并对照 `-gcflags='-m'`。Go 1.25+ 将 `v.Interface().(T)` 换成 `reflect.TypeAssert[T](v)`；踩中 `Pointer()`/`UnsafeAddr()`/`Select` 发送导致上堆时评估类型化或代码生成。
 - [ ] **检查小结构体构造函数是否滥用指针返回**：对 ≤ 128 B 短命结构体（如 80 B `Order`），用 `go test -bench=. -benchmem` 对比值返回与指针返回；无共享修改语义且指针版多出 1 alloc/op 时改为按值返回。
-- [ ] **检查高频堆结构体是否跨过 size class 悬崖**：对每秒百万级堆分配结构体，用 `unsafe.Sizeof` 对照 size class 阶梯（如 80 B → 96 B 浪费 9.1%、推高 20.0% 吞吐），重排字段压回低档。
+- [ ] **检查高频堆结构体是否跨过 size class 悬崖**：对每秒百万级堆分配结构体，用 `unsafe.Sizeof` 对照 size class 阶梯（如结构体从 80 B 增至 88 B 后跨进 96 B 槽，槽内浪费 8.3%、并将堆分配吞吐较 80 B 推高 20.0%），重排字段压回低档。
 - [ ] **核查跨包接口去虚拟化与跨包泛型摘要缺失**：执行 `go build -gcflags='-m=2' ./pkg 2>&1 | grep -E 'leaking param|cannot inline'`。接口未去虚拟化评估引入 `default.pgo`（见 [GS-01](./01-compile-frontend.md)）；跨包非内联泛型触发 `#79592` 时拆出非泛型快路径复测 `-benchmem`。
 - [ ] **利用 Go 1.26 `slice.Funcs` + `move2heap` 消除多余切片别名**：对循环 `append` 后返回的短切片，排查循环体内是否含 `alias := s` 或逃逸传参破坏「排他」条件，保持单变量 `s = append(s, x)` 即可自动命中 32 B 栈缓冲。
 - [ ] **升级 Go 1.25/1.26 遇 `unsafe.Pointer` 异常立即用 `bisect` 二分**：先用 `-gcflags='all=-d=variablemakehash=n'` 验证故障消失，再跑 `bisect -compile=variablemake go test ./pkg` 锁定具体行，排查是否将栈切片裸指针传出函数寿命（对照 `#73199`）。
@@ -519,7 +519,7 @@ Cockroach Labs 工程博客《How to Optimize Garbage Collection in Go》复盘�
 
 [27] Go Issue #62653. cmd/compile: avoid always escaping the receivers in interface method calls (2023) [https://github.com/golang/go/issues/62653](https://github.com/golang/go/issues/62653)
 
-[28] Jessica Edwards (Cockroach Labs Engineering). How to Optimize Garbage Collection in Go (2015 / 2023) [https://www.cockroachlabs.com/blog/how-to-optimize-garbage-collection-in-go/](https://www.cockroachlabs.com/blog/how-to-optimize-garbage-collection-in-go/)
+[28] Jessica Edwards (Cockroach Labs Engineering). How to Optimize Garbage Collection in Go (2023) [https://www.cockroachlabs.com/blog/how-to-optimize-garbage-collection-in-go/](https://www.cockroachlabs.com/blog/how-to-optimize-garbage-collection-in-go/)
 
 [29] Phuong Le (VictoriaMetrics Engineering). Go sync.Pool and the Mechanics Behind It (2024) [https://victoriametrics.com/blog/go-sync-pool/](https://victoriametrics.com/blog/go-sync-pool/)
 

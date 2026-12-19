@@ -368,7 +368,7 @@ Go 1.26 下手写汇编收益窗口已显著收窄：`ABIInternal` + 内联已�
 
 - **`golang/go#78934`（2026 年 4 月，跳过 `ABI0` 包装器泄漏非零 `X15`）**：`amd64` `ABIInternal` 依赖 `X15` 恒为 0 清零栈帧。此前 `asm_amd64.s` 的 `cgocallback` 经 `ABI0` 包装器调 `cgocallbackg` 自动清零 `X15`；`CL 765581` 改为直调 `ABIInternal` 时漏加 `XORPS X15, X15`，致使 C 留在 `X15` 里的脏值渗入 Go 回调，随后补丁显式补清 [[28]](https://github.com/golang/go/issues/78934)。
 - **`golang/go#69813`（2024 年 10 月，`syscall.Syscall15: nosplit stack over 792 byte limit`）**：Go 1.23.2 带 `-gcflags="all=-C -l -B"` 交叉编译 `windows/arm64` 触发 792 B `nosplit` 链接溢出，移去 `-l` 消失，Go 1.24 压缩调用链修复 [[29]](https://github.com/golang/go/issues/69813)。Delve / IDE 注入 `-gcflags="all=-N -l"` 时最易复现同类报错。
-- **`bpftrace/bpftrace#2547`（2023 年 3 月，Go 1.17+ uprobe 静默错位）**：Go 1.17 切寄存器后，`bpftrace` 内置按 C System V（`RDI, RSI, ...`）映射的 `arg0`–`arg5` 对 Go（`RAX, RBX, RCX, ...`）静默读出乱码，且 `uretprobe` 篡改栈上返回 PC 会在 Go 栈复制时引爆 `unknown caller pc`；探针需改读显式 `reg("ax")` 并在每条 `RET` 挂普通 `uprobe` [[30]](https://github.com/bpftrace/bpftrace/issues/2547)。
+- **`bpftrace/bpftrace#2547`（2023 年 3 月，Go 1.17+ uprobe 静默错位）**：Go 1.17 切寄存器后，`bpftrace` 内置按 C System V（`RDI, RSI, ...`）映射的 `arg0`–`arg5` 对 Go（`RAX, RBX, RCX, ...`）静默读出乱码，探针需改读显式 `reg("ax")` [[30]](https://github.com/bpftrace/bpftrace/issues/2547)；此外，Linux 内核 `uretprobe` 篡改栈上返回地址还会与 Go 动态栈复制冲突并引发崩溃（参见 `iovisor/bcc#1320`），工程上通常改为在函数每条 `RET` 指令挂普通 `uprobe`。
 
 ### 【示意】热路径 100M 次/秒短函数误用 Plan 9 `ABI0` 汇编的反向减速
 
@@ -425,9 +425,9 @@ Go 1.26 下手写汇编收益窗口已显著收窄：`ABIInternal` + 内联已�
 
 [4] The Go Authors. Command Documentation: cmd/vet (2026) [https://pkg.go.dev/cmd/vet](https://pkg.go.dev/cmd/vet)
 
-[5] Austin Clements. Proposal: Go internal ABI (#27539) (2018) [https://github.com/golang/proposal/blob/master/design/27539-internal-abi.md](https://github.com/golang/proposal/blob/master/design/27539-internal-abi.md)
+[5] Austin Clements. Proposal: Create an undefined internal calling convention (#27539) (2018–2019) [https://github.com/golang/proposal/blob/master/design/27539-internal-abi.md](https://github.com/golang/proposal/blob/master/design/27539-internal-abi.md)
 
-[6] Austin Clements, Michael Knyszek. Proposal: Register-based Go calling convention (#40724) (2020) [https://github.com/golang/proposal/blob/master/design/40724-register-calling.md](https://github.com/golang/proposal/blob/master/design/40724-register-calling.md)
+[6] Austin Clements et al. Proposal: Register-based Go calling convention (#40724) (2020) [https://github.com/golang/proposal/blob/master/design/40724-register-calling.md](https://github.com/golang/proposal/blob/master/design/40724-register-calling.md)
 
 [7] The Go Authors. Go Internal ABI Specification: src/cmd/compile/abi-internal.md (2026) [https://github.com/golang/go/blob/master/src/cmd/compile/abi-internal.md](https://github.com/golang/go/blob/master/src/cmd/compile/abi-internal.md)
 

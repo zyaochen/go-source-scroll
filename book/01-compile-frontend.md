@@ -16,9 +16,9 @@
 - **中端内联卡在 80 节点预算，PGO 把热点预算放大 25.0 倍**：Go 1.26.1 `internal/inline/inl.go` 设默认上限 `inlineMaxBudget = 80`，单次普通子调用加计 `inlineExtraCallCost = 57`（余量 23，两次即达 114 超限） [[24]](https://github.com/golang/go/blob/master/src/cmd/compile/internal/inline/inl.go)。开启 PGO（Go 1.20 预览 [[9]](https://go.dev/doc/go1.20)、Go 1.21 默认 `-pgo=auto` [[10]](https://go.dev/doc/go1.21)）后，权重前 99% 热边预算升至 `2000`；叠加 Go 1.22 交错去虚拟化与内联，典型服务提速 2%–14% [[13]](https://go.dev/doc/go1.22)。
 - **SSA 在 `walk` 之后接棒，Go 1.26 扩至 57 遍与 19,001 行规则**：Keith Randall 2015 年提案拒绝 LLVM/GCC，以自研线性时间 SSA 保住编译速度、精确 GC 栈位图与零 C++ 依赖 [[2]](https://docs.google.com/document/d/1szwabPJJc4J-igUZU4ZKprOrNRNJug2JPD8OYi3i1K0/edit)。Go 1.7（`amd64`）降 CPU 5%–35%、缩体积最高 20%–30% [[5]](https://go.dev/doc/go1.7)，Go 1.8 覆及全架构（32 位 ARM 降 20%–30%） [[6]](https://go.dev/doc/go1.8)。SSA pass 从 Go 1.7 的 37 遍涨至 Go 1.26 的 57 遍（+54.1%，54 遍默认启用 + 3 遍实验），以 `lower` 分为 34 个通用遍与 22 个架构遍 [[22]](https://github.com/golang/go/blob/master/src/cmd/compile/internal/ssa/compile.go)。
 - **16 行 `SumPositive` 在 Go 1.26.1 中把 48 个初始 SSA 值压减 66.7% 至 16 个**：经 `early deadcode`、`prove`（归纳变量消去 `PanicBounds` 块）、`late opt`（乘法转位移）与 `lower`（`amd64` 融合 `LEAQ8`/`LEAQ2`），11 个基本块最终 `trim` 为 7 块，`lowered deadcode` 活值仅剩 16 个 [[21]](https://github.com/golang/go/blob/master/src/cmd/compile/internal/ssa/README.md)[[23]](https://github.com/golang/go/blob/master/src/cmd/compile/internal/ssa/_gen/generic.rules)。
-- **编译速度与优化正确性长期拉锯**：Go 1.5 自举变慢约 2×、Go 1.18 泛型慢约 15% [[8]](https://go.dev/doc/go1.18)、Go 1.20–1.22 大仓 PGO 构建涨 100%+ [[14]](https://go.dev/doc/go1.23)，依次由 Go 1.9 函数并行编译 [[7]](https://go.dev/doc/go1.9)、Go 1.20 Unified IR（提速 10%）、Go 1.21 编译器自用 PGO（再快 6%）与 Go 1.23 profile 预解析（压回个位数百分比）化解；2025–2026 年的 `prove` 误编译（`#76355`、`#79874`）则暴露了高阶证明 pass 在溢出与位宽校验上的锋利边界 [[31]](https://github.com/golang/go/issues/76355)[[32]](https://github.com/golang/go/issues/79874)。
+- **编译速度与优化正确性长期拉锯**：Go 1.5 自举变慢约 2×、Go 1.18 泛型慢约 15% [[8]](https://go.dev/doc/go1.18)、Go 1.20–1.22 大仓 PGO 构建涨 100%+ [[14]](https://go.dev/doc/go1.23)，依次由 Go 1.9 函数并行编译 [[7]](https://go.dev/doc/go1.9)、Go 1.20 编译器优化（提速最高 10%） [[9]](https://go.dev/doc/go1.20)、Go 1.21 编译器自用 PGO（再快 6%） [[10]](https://go.dev/doc/go1.21) 与 Go 1.23 profile 预解析（压回个位数百分比）化解；2025–2026 年的 `prove` 误编译（`#76355`、`#79874`）则暴露了高阶证明 pass 在溢出与位宽校验上的锋利边界 [[31]](https://github.com/golang/go/issues/76355)[[32]](https://github.com/golang/go/issues/79874)。
 
-沿着本书「结构、时序、成本、演进」四个维度，本篇落在工具链最上游的编译前端与 SSA 衔接层：结构维度剖析 `syntax.File`、Unified IR、`ir.Node` 与 `ssa.Func` 四层表示；时序维度追踪单包前端串行构树到后端函数并行编译；成本维度量化内联预算 80 vs PGO 2,000、规则表规模与编译耗时回归；演进维度串起 Go 1.0 到 Go 1.26 的四代替换（早期结构地图可对照两本公开源码解读书——截至 Go 1.14 的《Go 语言设计与实现》 [[33]](https://draven.co/golang/) 与持续更新至 Go 1.26 的《Go 语言底层原理剖析》 [[34]](https://golang.design/under-the-hood/)，本篇数据均重新回源至 Go 1.26.1 官方实现）。Plan 9 汇编与 ABIInternal 见 [GS-02](./02-call-convention.md)，逃逸分析见 [GS-03](./03-escape-analysis.md)，`unsafe`/`cgo` 见 [GS-04](./04-directives-codegen.md)。
+沿着本书「结构、时序、成本、演进」四个维度，本篇落在工具链最上游的编译前端与 SSA 衔接层：结构维度剖析 `syntax.File`、Unified IR、`ir.Node` 与 `ssa.Func` 四层表示；时序维度追踪单包前端串行构树到后端函数并行编译；成本维度量化内联预算 80 vs PGO 2,000、规则表规模与编译耗时回归；演进维度串起 Go 1.0 到 Go 1.26 的四代替换（早期结构地图可对照两本公开源码解读书——截至 Go 1.14 的《Go 语言设计与实现》 [[33]](https://draven.co/golang/) 与持续更新至 Go 1.26 的《Go 语言原本》 [[34]](https://golang.design/under-the-hood/)，本篇数据均重新回源至 Go 1.26.1 官方实现）。Plan 9 汇编与 ABIInternal 见 [GS-02](./02-call-convention.md)，逃逸分析见 [GS-03](./03-escape-analysis.md)，`unsafe`/`cgo` 见 [GS-04](./04-directives-codegen.md)。
 
 ![Go 编译器四代替换：自举、SSA 与统一 IR](assets/01-compile-frontend/fig-01.svg)
 
@@ -317,13 +317,13 @@ Go 历史上两次全局编译耗时退坡均源于前端架构大改，官方�
 
 第一次在 2015 年 8 月的 Go 1.5。团队用自动转换器把原先 C 编写的编译器和链接器批量转译为 Go 以完成纯 Go 自举 [[1]](https://docs.google.com/document/d/1OaatvGhEAq7VseQ9kkavxKNAfepWy2yhPUBs96FGV28/edit)[[3]](https://go.dev/doc/go1.5)。转译代码残留大量非地道结构，即使重构一轮后，Go 1.5 发布说明仍明确标注构建速度比 Go 1.4 变慢约 2 倍 [[3]](https://go.dev/doc/go1.5)。随后四个大版本逐层拆债：Go 1.6 淘汰 `yacc` 改写手写解析器 [[4]](https://go.dev/doc/go1.6)，Go 1.7 压缩导出数据并加速导入 [[5]](https://go.dev/doc/go1.7)，Go 1.8 重写轻量化前端 [[6]](https://go.dev/doc/go1.8)，Go 1.9 将包内函数编译并行化 [[7]](https://go.dev/doc/go1.9)，大型工程墙钟耗时才明显回落。
 
-第二次在 2022 年 3 月的 Go 1.18。泛型与新类型检查器 `types2` 落地增加了约束求解与实例化开销，Go 1.18 发布说明记录编译速度较 Go 1.17 变慢约 15%（生成代码的运行速度不受影响） [[8]](https://go.dev/doc/go1.18)。收口速度显著加快：Go 1.20 切换 Unified IR 将构建提速最高 10%，基本追回 Go 1.17 基线 [[9]](https://go.dev/doc/go1.20)；Go 1.21 用 PGO 自编译 `cmd/compile` 又提速最高 6% [[10]](https://go.dev/doc/go1.21)。工程教训明确：跨前端大改版升级时，将 CI 编译耗时纳入验收基线，并控制单体巨包体积以免放大小前端串行段。
+第二次在 2022 年 3 月的 Go 1.18。泛型与新类型检查器 `types2` 落地增加了约束求解与实例化开销，Go 1.18 发布说明记录编译速度较 Go 1.17 变慢约 15%（生成代码的运行速度不受影响） [[8]](https://go.dev/doc/go1.18)。收口速度显著加快：Go 1.20 经多轮编译器优化将构建提速最高 10%，基本追回 Go 1.17 基线（同版前端亦完成 Unified IR 升级） [[9]](https://go.dev/doc/go1.20)；Go 1.21 用 PGO 自编译 `cmd/compile` 又提速最高 6% [[10]](https://go.dev/doc/go1.21)。工程教训明确：跨前端大改版升级时，将 CI 编译耗时纳入验收基线，并控制单体巨包体积以免放大小前端串行段。
 
 ### 【公开事故】Cloudflare `wshim` 全球 PGO 上线与 Go 1.23 前的 PGO 构建翻倍痛点
 
 2024 年 5 月 14 日 Cloudflare 可观测团队 Colin Douch 公开了边缘服务 `wshim` 的 PGO 生产实证 [[28]](https://blog.cloudflare.com/reclaiming-cpu-for-free-with-pgo/)，Go 1.23 发布说明（2024 年 8 月）则记录了此前大仓启用 PGO 的构建耗时代价 [[14]](https://go.dev/doc/go1.23)。
 
-`wshim` 部署在 Cloudflare 全球每台边缘节点上接收内部 Worker 遥测，全球消耗超 3,000 个 CPU 核心，运行在独立 cgroup 内由 Prometheus 指标 `container_cpu_time_seconds` 计量 [[28]](https://blog.cloudflare.com/reclaiming-cpu-for-free-with-pgo/)。面对各洲昼夜流量差异，团队从全球节点并行采集 30 秒 CPU `pprof`，用 `go tool pprof -proto` 合并为代表性剖面，在不改动一行业务逻辑的情况下通过 `-pgo` 重新编译发布 [[28]](https://blog.cloudflare.com/reclaiming-cpu-for-free-with-pgo/)。
+`wshim` 部署在 Cloudflare 全球每台边缘节点上接收内部 Worker 遥测，全球消耗超 3,000 个 CPU 核心，运行在独立 cgroup 内由 Prometheus 指标 `container_cpu_time_seconds` 计量 [[28]](https://blog.cloudflare.com/reclaiming-cpu-for-free-with-pgo/)。面对各洲昼夜流量差异，团队通过 Thanos 筛选高负载 Tier 1 数据中心的前 1,000 台高 CPU 实例并行采集 30 秒 CPU `pprof`，用 `go tool pprof -proto` 合并为代表性剖面，在不改动一行业务逻辑的情况下通过 `-pgo` 重新编译发布 [[28]](https://blog.cloudflare.com/reclaiming-cpu-for-free-with-pgo/)。
 
 实测收益由 `calc/01.py` 复核：上线初期即少用约 97 个 CPU 核心（降幅约 3.5%，落在 Go 1.22 官方 2%–14% 区间）；对照发布前后各 7 天同时段均值，全球占用从 3,067.83 核降至 2,996.78 核，净省 71.05 核（2.3%），零业务改动回收数台物理服务器算力 [[28]](https://blog.cloudflare.com/reclaiming-cpu-for-free-with-pgo/)。
 
@@ -451,7 +451,7 @@ Go 历史上两次全局编译耗时退坡均源于前端架构大改，官方�
 
 [33] draveness. Go 语言设计与实现 [books] (2020) [https://draven.co/golang/](https://draven.co/golang/)
 
-[34] Changkun Ou / golang.design. Go 语言底层原理剖析 [books] (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
+[34] Changkun Ou / golang.design. Go 语言原本 [books] (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
 
 ---
 

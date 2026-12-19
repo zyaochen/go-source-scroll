@@ -33,7 +33,7 @@
       "era": "Go 1.18–1.26",
       "title": "types2 + Unified IR + PGO",
       "problem": "泛型令 1.18 编译慢 15%，静态启发式难看清线上热调用",
-      "breakthrough": "1.20 统一 IR 提速 10%；1.22 PGO 交错去虚拟化提速 2%–14%；1.26 达 57 遍",
+      "breakthrough": "1.20 启用统一 IR 且构建提速最高 10%；1.22 PGO 交错去虚拟化提速 2%–14%；1.26 达 57 遍",
       "new_pain": "高阶证明 pass（prove）与宽度校验复杂度持续攀升",
       "tone": "green"
     }

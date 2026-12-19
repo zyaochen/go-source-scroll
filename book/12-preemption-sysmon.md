@@ -12,15 +12,15 @@
 
 ## 导读 · 先给结论
 
-如果 [GS-11](./11-gmp-scheduler.md) 回答了「goroutine 怎么被放上 CPU」，本篇回答的则是它的另一半命题：「占着 CPU、卡在内核或等在网卡上的 goroutine，怎么把核交出来、又怎么被叫醒」。对照 Go 1.26.1 官方源码与十六年演进史，核心事实有五条：
+如果 [GS-11](./11-gmp-scheduler.md) 回答了「goroutine 怎么被放上 CPU」，本篇回答的则是它的另一半命题：「占着 CPU、卡在内核或等在网卡上的 goroutine，怎么把核交出来、又怎么被叫醒」。对照 Go 1.26.1 官方源码与十六年演进史（Go 1.23 把 timer/通道同步压入运行时主干 [[5]](https://go.dev/doc/go1.23)、Go 1.26 把 `runtime.AddCleanup` 与 `_Psyscall` 清理推回主线 [[7]](https://go.dev/doc/go1.26)），核心事实有五条：
 
-- **协作式抢占零开销但对紧循环失效，Go 1.14 用 `SIGURG` 信号注入破局**：Go 1.2 复用函数序言栈检查哨兵 `stackPreempt`（`0xfffffade`）实现协作式抢占 [[2]](https://go.dev/doc/go1.2)[[15]](https://github.com/golang/go/blob/go1.26.1/src/runtime/stack.go)，却无法打断无函数调用的纯计算紧循环（`#10958`） [[9]](https://github.com/golang/go/issues/10958)。循环回边检查原型因 7.8% 几何平均减速被放弃；Go 1.14 落地 `SIGURG` 异步抢占（Windows 走 `SuspendThread`），正常路径 0.0% 减速、二进制仅增约 0.3% [[3]](https://go.dev/doc/go1.14)[[11]](https://github.com/golang/proposal/blob/master/design/24543-non-cooperative-preemption.md)。本地 Go 1.26.1 实测显示，`GOMAXPROCS=2` 下面对纯计算紧循环，开启异步抢占时 `runtime.GC()` 仅用中位 261 µs（0.3 ms），关闭异步抢占（`GODEBUG=asyncpreemptoff=1`）则 STW 挂死（>2,000 ms 超时） [[8]](https://pkg.go.dev/runtime)。
+- **协作式抢占零开销但对紧循环失效，Go 1.14 用 `SIGURG` 信号注入破局**：Go 1.2 复用函数序言栈检查哨兵 `stackPreempt`（`0xfffffade`）实现协作式抢占 [[2]](https://go.dev/doc/go1.2)[[15]](https://github.com/golang/go/blob/go1.26.1/src/runtime/stack.go)，却无法打断无函数调用的纯计算紧循环（`#10958`） [[9]](https://github.com/golang/go/issues/10958)。循环回边检查原型因 7.8% 几何平均减速被放弃；Go 1.14 落地 `SIGURG` 异步抢占（Windows 走 `SuspendThread`），正常路径零运行时开销，并以保守内帧扫描回退了早期寄存器位图方案约 5% 的二进制体积增长 [[3]](https://go.dev/doc/go1.14)[[11]](https://github.com/golang/proposal/blob/master/design/24543-non-cooperative-preemption.md)。本地 Go 1.26.1 实测显示，`GOMAXPROCS=2` 下面对纯计算紧循环，开启异步抢占时 `runtime.GC()` 仅用中位 261 µs（0.3 ms），关闭异步抢占（`GODEBUG=asyncpreemptoff=1`）则 STW 挂死（>2,000 ms 超时） [[8]](https://pkg.go.dev/runtime)。
 - **`sysmon` 是不绑 P 的后台总管，以 20 µs→10 ms 退避驱动五类巡检**：`sysmon` 占一条独立系统线程，不计入 `GOMAXPROCS` [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)。活跃期以 20 µs（50,000 Hz）轮询；连续 50 轮无事（51 轮累计 1.02 ms）后每轮翻倍，第 60 轮（21.22 ms）触顶 10 ms（100 Hz）；全 P 空闲进入深睡最长 60 s（`forcegcperiod = 120 s` 之半），统一负责 10 ms 时间片抢占（`forcePreemptNS`）、慢 syscall 夺 P、超 10 ms 网络轮询兜底、Go 1.25 每秒 cgroup `GOMAXPROCS` 巡检与 2 分钟强制 GC [[6]](https://go.dev/doc/go1.25)[[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)。
-- **Go 1.26 消除了系统调用夺 P 时的 `_Psyscall` 竞态**：Go 1.26 将 `_Psyscall` 标为废弃，改由 `setBlockOnExitSyscall` 直接向处于 `_Gsyscall` 的 G 置上 `_Gscan` 栈锁位，冻结其退出路径后再 `takeP()` 并经 `handoffp` 移交新线程 [[7]](https://go.dev/doc/go1.26)[[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)。
-- **`netpoller` 把网络阻塞折叠为 `_Gwaiting`，但 128 槽上限与并发轮询会在高核下反噬 CPU**：Go 1.1 将 `netpoller` 与调度器紧耦合提速 30%–40% [[1]](https://go.dev/doc/go1.1)。Linux 后端用边缘触发 `EPOLLET`、单次 128 槽 `events` 数组与非堆 `pollDesc`（`sys.NotInHeap`，`fdseq` 防 ABA） [[16]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll.go)[[17]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_epoll.go)，Go 1.23 用单描述符 `eventfd` 替代双描述符 `pipe` [[5]](https://go.dev/doc/go1.23)[[26]](https://github.com/golang/go/issues/65443)。Bluesky 192 核裸金属服务因 >1,000 并发就绪 socket 与多 P 并发 `netpoll(0)` 耗掉近 65% CPU [[24]](https://jazco.dev/2024/01/10/golang-and-epoll/)[[25]](https://github.com/golang/go/issues/65064)，直接促成 Go 1.25 在 `findRunnable` 加入 `sched.pollingNet.Swap(1) == 0` 单 P 轮询 [[6]](https://go.dev/doc/go1.25)。
+- **Go 1.26 消除了系统调用夺 P 时的 `_Psyscall` 竞态**：Go 1.26 将 `_Psyscall` 标为废弃，改由 `setBlockOnExitSyscall` 直接向处于 `_Gsyscall` 的 G 置上 `_Gscan` 栈锁位，冻结其退出路径后再 `takeP()` 并经 `handoffp` 移交新线程 [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)。
+- **`netpoller` 把网络阻塞折叠为 `_Gwaiting`，但 128 槽上限与并发轮询会在高核下反噬 CPU**：Go 1.1 将 `netpoller` 与调度器紧耦合提速 30%–40% [[1]](https://go.dev/doc/go1.1)。Linux 后端用边缘触发 `EPOLLET`、单次 128 槽 `events` 数组与非堆 `pollDesc`（`sys.NotInHeap`，`fdseq` 防 ABA） [[16]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll.go)[[17]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_epoll.go)，Go 1.23 用单描述符 `eventfd` 替代双描述符 `pipe` [[17]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_epoll.go)[[26]](https://github.com/golang/go/issues/65443)。Bluesky 192 核裸金属服务因 >1,000 并发就绪 socket 与多 P 并发 `netpoll(0)` 耗掉近 65% CPU [[24]](https://jazco.dev/2024/01/10/golang-and-epoll/)[[25]](https://github.com/golang/go/issues/65064)，直接促成 Go 1.25 在 `findRunnable` 加入 `sched.pollingNet.Swap(1) == 0` 单 P 轮询 [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)[[25]](https://github.com/golang/go/issues/65064)。
 - **`runnext` 时间片继承、10 ms 红线与 61 轮抽查构成公平三角**：`runnext` 继承时间片且不递增 `pp.schedtick`，两条 50 µs 乒乓协程最多连续跑 200 次交接即撞上 10 ms 强制切出；普通本地 FIFO 则按 `schedtick % 61 == 0`（1.6%）抽查全局队列，回收被抢占退回的 G [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)。
 
-沿着本书「结构、时序、成本、演进」四个维度，本篇落在并发调度的活性保障与 I/O 驱动层（早期结构地图可对照截至 Go 1.14 的《Go 语言设计与实现》 [[30]](https://draven.co/golang/docs/part3-runtime/ch06-concurrency/golang-netpoller/) 与持续更新至 Go 1.26 的《Go 语言底层原理剖析》 [[31]](https://golang.design/under-the-hood/)，下文实现与实测均核实至 Go 1.26.1）。GMP 队列见 [GS-11](./11-gmp-scheduler.md)，信号与 cgo 交互见 [GS-04](./04-directives-codegen.md)，定时器与 `context` 取消见 [GS-15](./15-timer-context.md)，连续栈复制见 [GS-19](./19-stack-management.md)。
+沿着本书「结构、时序、成本、演进」四个维度，本篇落在并发调度的活性保障与 I/O 驱动层（早期结构地图可对照截至 Go 1.14 的《Go 语言设计与实现》 [[30]](https://draven.co/golang/docs/part3-runtime/ch06-concurrency/golang-netpoller/) 与持续更新至 Go 1.26 的《Go 语言原本》 [[31]](https://golang.design/under-the-hood/)，下文实现与实测均核实至 Go 1.26.1）。GMP 队列见 [GS-11](./11-gmp-scheduler.md)，信号与 cgo 交互见 [GS-04](./04-directives-codegen.md)，定时器与 `context` 取消见 [GS-15](./15-timer-context.md)，连续栈复制见 [GS-19](./19-stack-management.md)。
 
 ![抢占机制四代演进：从协作盲区到异步信号](assets/12-preemption-sysmon/fig-01.svg)
 
@@ -50,7 +50,7 @@ Go 1.2（2013 年 12 月）引入协作式抢占 [[2]](https://go.dev/doc/go1.2)
 
 ### 1.2 异步抢占（Go 1.14+）：`SIGURG` 信号注入与 `isAsyncSafePoint` 五道门槛
 
-Austin Clements 在 `#24543` 中提出非协作式异步抢占并在 Go 1.14（2020 年 2 月）落地 [[3]](https://go.dev/doc/go1.14)[[10]](https://github.com/golang/go/issues/24543)。该方案不对循环插桩，正常路径运行时开销为 0.0%，仅因 `PCDATA_UnsafePoint` 表增加约 0.3% 二进制体积 [[11]](https://github.com/golang/proposal/blob/master/design/24543-non-cooperative-preemption.md)。
+Austin Clements 在 `#24543` 中提出非协作式异步抢占并在 Go 1.14（2020 年 2 月）落地 [[3]](https://go.dev/doc/go1.14)[[10]](https://github.com/golang/go/issues/24543)。该方案不对循环插桩，正常路径运行时开销为 0.0%，并通过保守内帧扫描回退了早期寄存器位图约 5% 的二进制体积增长 [[11]](https://github.com/golang/proposal/blob/master/design/24543-non-cooperative-preemption.md)。
 
 `runtime/signal_unix.go` 按四条启发式选定 `const sigPreempt = _SIGURG`：调试器默认放行、不被 libc 内部占用、偶发伪投递无业务副作用、且不依赖 macOS 缺失的 POSIX 实时信号 [[14]](https://github.com/golang/go/blob/go1.26.1/src/runtime/signal_unix.go)。Windows 无信号，改由 `preemptM` 持全局 `suspendLock` 调 `SuspendThread` + `GetThreadContext` 改写线程上下文；`wasm` 等无线程平台暂不支持异步抢占 [[3]](https://go.dev/doc/go1.14)。
 
@@ -117,7 +117,7 @@ TIMED OUT after 2.0s (runtime.GC() STW hung forever waiting for tight-loop G)
 | `GOMAXPROCS=1` 紧循环让出 | >2,000 ms 超时（永久饿死） | 49.7 ms 完成（64,783,155 次迭代） | `sysmon` 在 10 ms 阈值发 `SIGURG` 切出 |
 | `GOMAXPROCS=2` `runtime.GC()` STW | >2,000 ms 超时（STW 永久卡死） | 中位 261 µs（0.3 ms，243–295 µs） | `preemptall` 主动发 `SIGURG`，不等 10 ms |
 | 常规代码运行时减速（`#24543`） | 循环回边检查慢 7.8% | 0.0%（零循环插桩） | 热循环无分支，仅抢占瞬间走信号 |
-| 二进制体积增量（`#24543`） | 0.0% | 约 0.3%（`PCDATA_UnsafePoint`） | 紧凑 PC-Data 安全点元数据 |
+| 二进制体积增量（`#24543`） | 0.0% | 回退早期寄存器位图约 5% 增量 | 保守内帧扫描省去逐指令寄存器位图 |
 
 实验 B 表明即便 `GOMAXPROCS >= 2`，只要单核陷入不可抢占紧循环，全局 GC STW 仍会被永久冻结；开启异步抢占后，STW 经 `preemptall()` 主动投递 `SIGURG`，0.3 ms 内即可完成整轮回收 [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)。
 
@@ -151,7 +151,7 @@ TIMED OUT after 2.0s (runtime.GC() STW hung forever waiting for tight-loop G)
 
 `retake(now)` 遍历所有 `_Prunning` 的 P 先做 **时间片仲裁**：比较 `pp.schedtick` 与上次采样 `pd.schedtick`，停滞满 `forcePreemptNS = 10 ms` 即调 `preemptone(pp)` 并置 `sysretake = true` [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)。
 
-接着是 **慢系统调用夺 P**。Go 1.25 及以前，返回线程与 `sysmon` 围绕 `pp.status == _Psyscall` 竞争 CAS；Go 1.26 废弃 `_Psyscall`（标为 `_Psyscall_unused`），短系统调用期间 P 保持 `_Prunning`，`retake` 改为调用 `setBlockOnExitSyscall(pp)` 直接检查绑定 G 是否处于 `_Gsyscall`（或 `_Gdeadextra`），并用 `castogscanstatus` 置上 `_Gscan` 位锁住该 G 阻止其退出系统调用 [[7]](https://go.dev/doc/go1.26)[[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)：
+接着是 **慢系统调用夺 P**。Go 1.25 及以前，返回线程与 `sysmon` 围绕 `pp.status == _Psyscall` 竞争 CAS；Go 1.26 废弃 `_Psyscall`（标为 `_Psyscall_unused`），短系统调用期间 P 保持 `_Prunning`，`retake` 改为调用 `setBlockOnExitSyscall(pp)` 直接检查绑定 G 是否处于 `_Gsyscall`（或 `_Gdeadextra`），并用 `castogscanstatus` 置上 `_Gscan` 位锁住该 G 阻止其退出系统调用 [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)：
 
 ```go
 // src/runtime/proc.go (Go 1.26.1 节选)
@@ -182,7 +182,7 @@ func setBlockOnExitSyscall(pp *p) (syscallingThread, bool) {
 
 ### 3.1 跨平台契约与非堆 `pollDesc` 原子信号量
 
-`runtime/netpoll.go` 抽象了 `netpollinit`/`netpollopen`/`netpollclose`/`netpoll(delay)`/`netpollBreak` 六个接口，下接 Linux `epoll`、Darwin/BSD `kqueue` 与 Windows IOCP [[16]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll.go)[[17]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_epoll.go)[[18]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_kqueue.go)[[19]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_windows.go)。每个被监控 fd 对应一个 `pollDesc`，具备三项并发设计：
+`runtime/netpoll.go` 抽象了 `netpollinit`/`netpollopen`/`netpollclose`/`netpollarm`/`netpoll(delay)`/`netpollBreak` 六个接口，下接 Linux `epoll`、Darwin/BSD `kqueue` 与 Windows IOCP [[16]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll.go)[[17]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_epoll.go)[[18]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_kqueue.go)[[19]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_windows.go)。每个被监控 fd 对应一个 `pollDesc`，具备三项并发设计：
 
 - **非堆类型稳定池（`sys.NotInHeap`）**：`pollcache` 按 `pollBlockSize = 4 KiB` 从持久内存批发并终身链表复用，永不归还 GC 堆，防止 fd 关闭复用后内核送达延迟事件时解引用野指针 [[16]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll.go)。
 - **20 位 `fdseq` 与 `taggedPointer` 防 ABA**：Linux `netpollopen` 注册边缘触发 `EPOLLIN|EPOLLOUT|EPOLLRDHUP|EPOLLET`，将 `pd` 与 `pd.fdseq` 打包进 `ev.Data`；唤醒后核对 `pd.fdseq.Load() == tag`，不符即丢弃陈旧事件；`atomicInfo` 同步汇总关闭、错误、超时与低 20 位序列号，支持无锁 `netpollcheckerr` [[16]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll.go)[[17]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_epoll.go)。
@@ -194,8 +194,8 @@ func setBlockOnExitSyscall(pp *p) (syscallingThread, bool) {
 
 `netpoller` 不占固定线程，而是经三条调度入口按 `sched.lastpoll` 与 `sched.pollingNet` 互斥调用 [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)：
 
-1. **忙态非阻塞轮询（`findRunnable` 顶部，`delay = 0`）**：本地与全局队列皆空、窃取前检查 `sched.pollingNet.Swap(1) == 0`。这是 Go 1.25 为解决 `#65064` 引入的单 P 闸门，确保任意时刻至多 1 个 P 进内核执行 `netpoll(0)`，消除多核空 P 并发撞击同一内核 `epoll` 锁的风暴 [[6]](https://go.dev/doc/go1.25)[[25]](https://github.com/golang/go/issues/65064)。
-2. **闲态阻塞轮询（`findRunnable` 底部，`delay < 0` 或 `pollUntil - now`）**：窃取 4 轮无果、归还 P 后，经 `sched.lastpoll.Swap(0) != 0` 抢下唯一阻塞轮询位。遇更早定时器时调 `netpollBreak()` 打断阻塞：Go 1.23 起（`#65443`）Linux 后端用单个 `eventfd`（配 `netpollWakeSig` CAS 去重）替换原有双描述符 `pipe` [[5]](https://go.dev/doc/go1.23)[[17]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_epoll.go)[[26]](https://github.com/golang/go/issues/65443)。
+1. **忙态非阻塞轮询（`findRunnable` 顶部，`delay = 0`）**：本地与全局队列皆空、窃取前检查 `sched.pollingNet.Swap(1) == 0`。这是 Go 1.25 为解决 `#65064` 引入的单 P 闸门，确保任意时刻至多 1 个 P 进内核执行 `netpoll(0)`，消除多核空 P 并发撞击同一内核 `epoll` 锁的风暴 [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)[[25]](https://github.com/golang/go/issues/65064)。
+2. **闲态阻塞轮询（`findRunnable` 底部，`delay < 0` 或 `pollUntil - now`）**：窃取 4 轮无果、归还 P 后，经 `sched.lastpoll.Swap(0) != 0` 抢下唯一阻塞轮询位。遇更早定时器时调 `netpollBreak()` 打断阻塞：Go 1.23 起（`#65443`）Linux 后端用单个 `eventfd`（配 `netpollWakeSig` CAS 去重）替换原有双描述符 `pipe` [[17]](https://github.com/golang/go/blob/go1.26.1/src/runtime/netpoll_epoll.go)[[26]](https://github.com/golang/go/issues/65443)。
 3. **`sysmon` 10 ms 兜底非阻塞轮询**：全核忙于计算、超 10 ms 未轮询时由 `sysmon` 代调 `netpoll(0)` 捞活。
 
 就绪列表 `toRun` 统一经 **handoff 交接**：持 P 调用者先 `list.pop()` 拿走第 1 个 G 立刻转 `_Grunnable` 续跑，余下全交 `injectglist(&list)` [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)。`injectglist` 并不全堆在本 P 本地队列，而是先按空闲核数 `npidle` 弹出最多 `npidle` 个 G 入全局队列并调用 `startIdle`（`pidlegetSpinning` + `startm`）唤醒沉睡核心立刻分摊，其余再放本地 `runq`（无 P 时全入全局并唤醒空闲 P）。
@@ -266,7 +266,7 @@ $$
 
 2024 年 1 月 10 日，Bluesky 工程师 Jaz 发表《Scaling Go to 192 Cores with Heavy I/O》，次日衍生为 `golang/go#65064` [[24]](https://jazco.dev/2024/01/10/golang-and-epoll/)[[25]](https://github.com/golang/go/issues/65064)。其 AppView V2 Dataplane 跑在 2×96 核 AMD Genoa-X（192 核、512 GiB 内存）裸金属机上，每上游请求扇出约 15.2 次 ScyllaDB 亚毫秒查询，后端连同入站共维护超 2,500 条 TCP 连接（单 ScyllaDB 超 1,500 条），波峰时单轮有 >1,000 条 socket 同时就绪。由于 Linux `netpoll` 单次仅捞 128 槽（单波至少 8 次系统调用），且当时 Go ≤1.24 允许所有空闲 P 并发进入 `findRunnable` 争抢唯一 `epfd` 内核锁，CPU Profile 显示近 65% 算力耗在 `runtime.netpoll` / `syscall.EpollWait` [[24]](https://jazco.dev/2024/01/10/golang-and-epoll/)[[25]](https://github.com/golang/go/issues/65064)。
 
-Bluesky 将单机拆分为 8 个独立端口 Go 容器（3 机共 24 容器，绕开 Docker NAT）。按 `calc/12.py` 算术，1,000 条并发就绪连接摊至 8 进程后每进程仅约 125.0 条，刚好落回 128 槽单次排空范围（8 次→1 次）。实测 ScyllaDB 吞吐从约 1.3M 升至 2.8M queries/s（2.15×）、前端从约 90k 升至 185k RPS（2.06×）、P50 与 P99 延迟降超 50%，宿主机 CPU 利用率反从 80% 降至 40% 以下 [[24]](https://jazco.dev/2024/01/10/golang-and-epoll/)。Go 团队随即将单 P 闸门 `sched.pollingNet.Swap(1) == 0` 经 `CL 669235` 合入 Go 1.25 [[6]](https://go.dev/doc/go1.25)[[25]](https://github.com/golang/go/issues/65064)。
+Bluesky 将单机拆分为 8 个独立端口 Go 容器（3 机共 24 容器，绕开 Docker NAT）。按 `calc/12.py` 算术，1,000 条并发就绪连接摊至 8 进程后每进程仅约 125.0 条，刚好落回 128 槽单次排空范围（8 次→1 次）。实测 ScyllaDB 吞吐从约 1.3M 升至 2.8M queries/s（2.15×）、前端从约 90k 升至 185k RPS（2.06×）、P50 与 P99 延迟降超 50%，宿主机 CPU 利用率反从 80% 降至 40% 以下 [[24]](https://jazco.dev/2024/01/10/golang-and-epoll/)。Go 团队随即将单 P 闸门 `sched.pollingNet.Swap(1) == 0` 经 `CL 669235` 合入 Go 1.25 [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)[[25]](https://github.com/golang/go/issues/65064)。
 
 ### 【公开事故】Go 1.14 `SIGURG` 上线连锁冲击：Darwin 活锁（`#37741`）、标准库 `EINTR`（`#38033`）与 Singularity 退出码 151（`#5231`）
 
@@ -298,7 +298,7 @@ Go 1.14 把静默运行时变成高频 OS 信号源后，两个月内接连触�
 - [ ] **采 5 秒 Trace 识别 10 ms 抢占台阶**：跑 `curl -s 'http://127.0.0.1:6060/debug/pprof/trace?seconds=5' -o trace.out && go tool trace trace.out`。若单 G 连续占 P 超 10.0 ms 或 `/sched/latencies:seconds` P99 呈 10–20 ms 台阶，排查重计算协程与高频 `runnext` 互唤循环。
 - [ ] **对照 GC STW 与异步非安全点**：盯 `/gc/pauses:seconds`（或 `GODEBUG=gctrace=1`）；若 `STW` 超 5.0 ms 而堆体量不大，结合 Trace 排查纯汇编、cgo 或长 `nosplit` 路径阻塞 `SIGURG` 安全点 [[12]](https://github.com/golang/go/blob/go1.26.1/src/runtime/preempt.go)。
 - [ ] **查 CPU Profile 中 `runtime.netpoll` / `EpollWait` 占比**：执行 `go tool pprof -top 'http://127.0.0.1:6060/debug/pprof/profile?seconds=30'`。若 `netpoll`/`EpollWait` 合计超 20.0%（Bluesky 峰值近 65%），核对 Go 版本与活跃 socket 规模 [[24]](https://jazco.dev/2024/01/10/golang-and-epoll/)[[25]](https://github.com/golang/go/issues/65064)。
-- [ ] **高核高扇出升级 Go 1.25+ 并按 128 槽评估拆进程**：Go ≤1.24 在 ≥32 核且活跃连接超 1,000 时，升级 Go 1.25+ 启用单 P `pollingNet` [[6]](https://go.dev/doc/go1.25)；单进程单波并发就绪连接持续超 512（4 次以上 128 槽 `epoll_wait`）时按每实例 16–32 核拆多进程。
+- [ ] **高核高扇出升级 Go 1.25+ 并按 128 槽评估拆进程**：Go ≤1.24 在 ≥32 核且活跃连接超 1,000 时，升级 Go 1.25+ 启用单 P `pollingNet` [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)[[25]](https://github.com/golang/go/issues/65064)；单进程单波并发就绪连接持续超 512（4 次以上 128 槽 `epoll_wait`）时按每实例 16–32 核拆多进程。
 - [ ] **采样 `epoll_wait` 真实唤醒频次与均批**：灰度机短跑 3 秒 `strace -f -e epoll_pwait,epoll_wait -c -p <pid>`（生产改用 eBPF，见 [SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)）。调用超 50,000 次/秒且均批不足 4 个事件时，排查多核碎片化或高频短定时器触发 `netpollBreak`（见 [GS-15](./15-timer-context.md)）。
 - [ ] **用 `GODEBUG=schedtrace=1000` 检查 `sysmon` 是否遭 OS 饥饿**：采 30 秒 `SCHED` 行；若打印间隔偏离 1,000 ms（如拉长至 >1,200 ms），说明宿主机过载或容器 CFS 限流拖慢了无 P 的 `sysmon`，转查 `cpu.stat` 与 [GS-11](./11-gmp-scheduler.md)。
 - [ ] **排查 `retake` 导致的 OS 线程膨胀**：若 `threads` 超 `max(500, 10 * gomaxprocs)` 且 `pprof/goroutine?debug=1` 聚堆 `[syscall]`，排查是否误对 `net.Conn` 调 `File()` 退回阻塞 fd 脱离 `netpoller`，并给文件 I/O 与 cgo 加并发上限。
@@ -393,7 +393,7 @@ Go 1.14 把静默运行时变成高频 OS 信号源后，两个月内接连触�
 
 [30] Draveness. [books] Go 语言设计与实现 · 6.6 网络轮询器（截至 Go 1.14 口径） (2020) [https://draven.co/golang/docs/part3-runtime/ch06-concurrency/golang-netpoller/](https://draven.co/golang/docs/part3-runtime/ch06-concurrency/golang-netpoller/)
 
-[31] Changkun Ou (golang.design). [books] Go 语言底层原理剖析 · 第 9 章 goroutine 调度器（Go 1.26 口径） (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
+[31] Changkun Ou (golang.design). [books] Go 语言原本 · 第 9 章 goroutine 调度器（Go 1.26 口径） (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
 
 ---
 
