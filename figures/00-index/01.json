@@ -1,0 +1,16 @@
+{
+  "type": "evolution_chain",
+  "title": "Go 长卷五阶段：从编译前夜到工具链与演进",
+  "subtitle": "22 篇 · 198 张手绘 SVG · 78 起公开事故",
+  "steps": [
+    {"era": "编译前夜", "title": "GS-01～04", "problem": "Go 怎么读你的代码", "breakthrough": "Lexer → AST → SSA / 调用约定 / 逃逸 / unsafe", "tone": "amber"},
+    {"era": "语言机制", "title": "GS-05～10", "problem": "语法糖背后的运行时长相", "breakthrough": "slice / string / map / iface / defer / for-range / closure", "tone": "blue"},
+    {"era": "调度同步", "title": "GS-11～15", "problem": "goroutine 物理", "breakthrough": "GMP / 抢占 / channel / Mutex / timer", "tone": "blue"},
+    {"era": "内存与GC", "title": "GS-16～19", "problem": "TCMalloc + 三色标记", "breakthrough": "分配器 / 写屏障 / Green Tea / 栈", "tone": "teal"},
+    {"era": "工具链与演进", "title": "GS-20～22", "problem": "运行时如何被观测与维护", "breakthrough": "metrics/pprof/trace / modules/MVS / race/fuzz/synctest", "tone": "green"}
+  ],
+  "sticky_notes": [
+    {"text": "每篇平均 38k 字符 · 31 条一手引用 · 9 张手绘图", "tone": "green"},
+    {"text": "Go 1.26.1 源码基线；每篇 Runbook 给可重跑命令", "tone": "green"}
+  ]
+}

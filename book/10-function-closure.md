@@ -8,7 +8,7 @@
 > - `c.AddPtr(1)` 可正常编译，把值 `c` 传给接口或做类型断言却报错落空，给 `(*T)(nil)` 调值方法则在栈底抛出 `runtime.panicwrap`；
 > - 开启 PGO 后标准函数值与接口拿到去虚拟化提速，带上下文的闭包与方法值回调却停在间接调用，或升至 Go 1.22 后旧循环测试突然失败。
 >
-> 使用方式：第 1 章拆解 `funcval`、上下文寄存器、`newproc` 与 `reflect.MakeFunc`；第 2 章剖析闭包捕获 128 B 悬崖、Size Class/Tiny 算术与 Go 1.22 `loopvar`；第 3 章对照方法表达式、方法值与三类包装器；第 4 章解析 `UncommonType`、接口断言边界与六类调用实测；第 5 章复盘 Let's Encrypt CAA、包装器 `recover` 失真、`#80714` 与网关算例。值班排障可直接翻到第 6 章。文中公开资料核对于 2026 年 12 月。
+> 使用方式：第 1 章拆解 `funcval`、上下文寄存器、`newproc` 与 `reflect.MakeFunc`；第 2 章剖析闭包捕获 128 B 悬崖、Size Class/Tiny 算术与 Go 1.22 `loopvar`；第 3 章对照方法表达式、方法值与三类包装器；第 4 章解析 `UncommonType`、接口断言边界与六类调用实测；第 5 章复盘包装器 `recover` 失真、`#80714` 退化、`#83372` 泛型闭包崩溃与网关算例。值班排障可直接翻到第 6 章。文中公开资料核对于 2026 年 12 月。
 
 ## 导读 · 先给结论
 
@@ -28,7 +28,7 @@
 | 第 2 章 | 闭包变量何时上堆、为何 4 个 `string` 分配 5 次、Go 1.22 改了什么 | `directClosureCall`、128 B 阈值、Tiny 拼块、`loopvar` | `go build -gcflags='-m=2'`、`-d=loopvar=2` |
 | 第 3 章 | 方法表达式与方法值差在哪、`-fm` 与 `(*T).M` 怎么触发 panic | `MethodValueType`、`OCHECKNIL`、`panicwrap`、`OTAILCALL` | `walk/closure.go`、`noder/reader.go` |
 | 第 4 章 | `T` 与 `*T` 方法集为何不等价、六类调用实测差多少、PGO 卡在哪 | `abi.UncommonType`、`Ifn`/`Tfn`、死方法消除、PGO 去虚拟化 | `internal/abi/type.go`、`benchstat` |
-| 第 5 章 | 真实事故与编译器缺陷怎样踩中循环别名、包装器与方法值逃逸 | Let's Encrypt CAA、`#23557`/`#73916`/`#81959`、`#80714`、网关算例 | `pprof -alloc_objects`、`bisect` |
+| 第 5 章 | 真实事故与编译器缺陷怎样踩中包装器、方法值逃逸与泛型闭包蹦床 | `#23557`/`#73916`/`#81959`、`#80714`、`#83372`、网关算例 | `pprof -alloc_objects`、`bisect` |
 | 第 6 章 | 值班遇回调分配飙高、闭包保活或包装器 panic 怎么查 | 12 项量化核查与处置阈值 | `-gcflags='-m=2'`、`go test -race` |
 
 ---
@@ -39,11 +39,9 @@ Go 规范将函数定义为可传递、可赋值的一等值：顶层函数、�
 
 ### 1.1 Go 1.0 动态代码生成退场，Go 1.1 以单字 `funcval` 统一协议
 
-2013 年 2 月，Russ Cox 在设计文档《Go 1.1 Function Calls》（`golang.org/s/go11func`）中把 Go 函数归为 4 类（顶层 `func`、值方法、指针方法、函数字面量），把调用归为 5 类（直调顶层函数、直调值方法、直调指针方法、接口间接调用、函数值间接调用），形成 10 种编译期与运行期配对 [[1]](https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub)。
+2013 年 2 月，Russ Cox 在设计文档《Go 1.1 Function Calls》（`golang.org/s/go11func`）中把 Go 函数归为 4 类（顶层 `func`、值方法、指针方法、函数字面量），把调用归为 5 类（直调顶层函数、直调值方法、直调指针方法、接口间接调用、函数值间接调用），形成 10 种编译期与运行期配对 [[1]](https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub)。Go 1.0 曾规定 `func` 变量直接存可执行指令地址，运行时不得不在堆上动态分配可执行页并现场发射汇编蹦床。这套做法带来三道硬伤：违反 W^X 安全策略导致 iOS/沙箱无法运行；隐式动态生成成本过高使 Go 1.0 干脆禁止方法值语法；`reflect.Value.Method(i).Interface()` 因缺少纯数据包装表示只能直接 panic。
 
-Go 1.0 曾规定 `func` 变量直接存可执行指令地址，为让带自由变量的闭包匹配这套约定，运行时不得不在堆上动态分配可执行页并现场发射汇编蹦床。这套做法带来三道硬伤：违反 W^X 安全策略导致 iOS/沙箱无法运行；隐式动态生成成本过高使 Go 1.0 干脆禁止方法值语法；`reflect.Value.Method(i).Interface()` 因缺少纯数据包装表示只能直接 panic [[1]](https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub)。
-
-Go 1.1 没有把函数值扩成双字胖指针（否则会破坏 64 位单字赋值原子性并让含回调字段的结构体翻倍），而是引入一层纯数据间接结构 `runtime.funcval` [[3]](https://go.dev/doc/go1.1)[[12]](https://github.com/golang/go/blob/go1.26.1/src/runtime/runtime2.go)：
+Go 1.1 没有把函数值扩成双字胖指针（否则破坏 64 位单字赋值原子性并让含回调字段的结构体翻倍），而是引入一层纯数据间接结构 `runtime.funcval` [[3]](https://go.dev/doc/go1.1)[[12]](https://github.com/golang/go/blob/go1.26.1/src/runtime/runtime2.go)：
 
 ```go
 // src/runtime/runtime2.go (Go 1.26.1)
@@ -53,15 +51,15 @@ type funcval struct {
 }
 ```
 
-间接调用 `f(args...)` 时，调用方只需先把单字指针 `f`（`*funcval`）装入上下文寄存器，再从 `0(上下文寄存器)` 取入口 PC `fn` 执行跳转 [[1]](https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub)。由此立下三条贯穿至 Go 1.26 的收益：
+间接调用 `f(args...)` 时，调用方先把单字指针 `f`（`*funcval`）装入上下文寄存器，再从 `0(上下文寄存器)` 取入口 PC `fn` 执行跳转。由此立下三条贯穿至 Go 1.26 的收益：
 
-- **无捕获函数零堆分配**：顶层函数、方法表达式与无自由变量闭包在编译期落盘为只读段 `RODATA` 中的 8 B 单字 `funcval`（如 `MyFunc·f(SB)`），全程序复用同一静态地址，0 B 堆分配 [[1]](https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub)[[16]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/walk/closure.go)。
+- **无捕获函数零堆分配**：顶层函数、方法表达式与无自由变量闭包在编译期落盘为只读段 `RODATA` 中的 8 B 单字 `funcval`（如 `MyFunc·f(SB)`），全程序复用同一静态地址，0 B 堆分配 [[16]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/walk/closure.go)。
 - **闭包完全纯数据化**：捕获载荷紧随 `fn` 以普通结构体字段排布，无可执行堆页，且靠匿名结构体类型描述符为 GC 提供精确指针位图 [[18]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/typecheck/func.go)。
 - **零成本 `nil` 检测**：空函数值即 `nil` 指针，调用时解引用 `0(上下文寄存器)` 直接触发可 `recover` 的空指针 panic。
 
 ![funcval 三类剖面：静态只读、按值嵌入与按引用指针](assets/10-function-closure/fig-02.svg)
 
-### 1.2 上下文寄存器（`RDX`/`R26`）、寄存器 ABI 与 `newproc(*funcval)` 收口
+### 1.2 上下文寄存器（`RDX`/`R26`）、内联边界与 `newproc(*funcval)` 收口
 
 Go 1.17 推出寄存器调用约定 `ABIInternal`（`golang/go#40724`），完整保留了上下文寄存器角色 [[4]](https://go.dev/doc/go1.17)[[11]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/abi-internal.md)[[24]](https://github.com/golang/go/issues/40724)。对照 Go 1.26.1 `abi-internal.md`：
 
@@ -70,7 +68,7 @@ Go 1.17 推出寄存器调用约定 `ABIInternal`（`golang/go#40724`），完�
 | `amd64` | `RDX` | 存放 `*funcval` 地址 | 转为通用暂存寄存器（Scratch） | `R14` |
 | `arm64` | `R26` | 存放 `*funcval` 地址 | 转为通用暂存寄存器（Scratch） | `R28` |
 
-直接调用（`CALL AddTop(SB)`）不碰 `RDX`/`R26`，参数按 `ABIInternal` 走寄存器直传（见 [GS-02](./02-call-convention.md)）；间接调用前装入 `RDX`/`R26`，被调闭包按 `8(RDX)`、`16(RDX)` 读出捕获槽位后即可复用该寄存器。Go 1.17 同时为纯汇编 `ABI0` 函数生成透明适配包装器，因此对汇编函数取函数值或用 `reflect.ValueOf(fn).Pointer()` 拿到的会是 ABI 包装器地址 [[4]](https://go.dev/doc/go1.17)[[24]](https://github.com/golang/go/issues/40724)。
+直接调用（`CALL AddTop(SB)`）不碰 `RDX`/`R26`，参数按 `ABIInternal` 走寄存器直传（见 [GS-02](./02-call-convention.md)）；间接调用前装入 `RDX`/`R26`，被调闭包按 `8(RDX)`、`16(RDX)` 读出捕获槽位后即可复用该寄存器。这也解释了为何通过函数值变量间接调用的闭包无法直接内联：编译期在调用点只见不透明的 `*funcval`，既不知目标 PC 又依赖运行期上下文寄存器，只有现场立即调用的闭包能走 `directClosureCall` 降为直调后再内联。Go 1.17 同时为纯汇编 `ABI0` 函数生成透明适配包装器，因此对汇编函数取函数值或用 `reflect.ValueOf(fn).Pointer()` 拿到的会是 ABI 包装器地址。
 
 寄存器 ABI 还统一了 `go` 与 `defer` 的运行时边界。Go 1.17 前参数全在栈上，`runtime.newproc(siz int32, fn *funcval)` 直接把 `siz` 字节参数拷进新栈；切换寄存器传参后，Go 1.18 起编译器将带参 `go f(a, b)` 与堆上 `defer` 统一包成无参闭包 `*funcval`，`newproc` 收口为单参签名 [[5]](https://go.dev/doc/go1.18)[[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)[[14]](https://github.com/golang/go/blob/go1.26.1/src/runtime/stack.go)：
 
@@ -100,7 +98,7 @@ func gostartcallfn(gobuf *gobuf, fv *funcval) {
 }
 ```
 
-两点细节直接关系线上排障：`newproc1` 对 `fn == nil` 调用 `fatal("go of nil func value")` 不可 `recover` [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)；`gostartcall` 把 `fv` 存入 `newg.sched.ctxt`，调度切入时由 `gogo` 装入 `RDX`/`R26`，且 GC 栈扫描期间将 `gobuf.ctxt` 视作根指针，保活新协程起跑前捕获的全部堆对象（见 [GS-11](./11-gmp-scheduler.md)） [[14]](https://github.com/golang/go/blob/go1.26.1/src/runtime/stack.go)。
+两点细节直接关系线上排障：`newproc1` 对 `fn == nil` 调用 `fatal("go of nil func value")` 不可 `recover`；`gostartcall` 把 `fv` 存入 `newg.sched.ctxt`，调度切入时由 `gogo` 装入 `RDX`/`R26`，且 GC 栈扫描期间将 `gobuf.ctxt` 视作根指针，保活新协程起跑前捕获的全部堆对象（见 [GS-11](./11-gmp-scheduler.md)）。
 
 ### 1.3 反射里的同一份协议：`reflect.MakeFunc` 与 `makeFuncCtxt`
 
@@ -116,7 +114,7 @@ type makeFuncCtxt struct {
 }
 ```
 
-调用方按普通函数值约定把 `*makeFuncImpl` 载入 `RDX`/`R26` 并跳转 `fn` 指向的静态汇编桩 `makeFuncStub`（`Value.Method` 对应 `methodValueCall`），汇编桩将寄存器与栈帧交予 `callReflect`，由 `//go:nosplit` 辅助函数 `moveMakeFuncArgPtrs` 依据 `regPtrs` 将指针寄存器转存到 GC 可见槽位，再装箱为 `[]reflect.Value` 执行用户回调（反射成本见 [GS-07](./07-interface-reflect.md)） [[22]](https://github.com/golang/go/blob/go1.26.1/src/reflect/makefunc.go)。
+调用方按普通函数值约定把 `*makeFuncImpl` 载入 `RDX`/`R26` 并跳转 `fn` 指向的静态汇编桩 `makeFuncStub`（`Value.Method` 对应 `methodValueCall`），汇编桩将寄存器与栈帧交予 `callReflect`，由 `//go:nosplit` 辅助函数 `moveMakeFuncArgPtrs` 依据 `regPtrs` 将指针寄存器转存到 GC 可见槽位，再装箱为 `[]reflect.Value` 执行用户回调（反射成本见 [GS-07](./07-interface-reflect.md)）。
 
 ---
 
@@ -347,25 +345,25 @@ if internal/abi.FuncPCABIInternal(fn) == internal/abi.FuncPCABIInternal(Concrete
 
 ---
 
-## 第 5 章 · 典型故障与公开事故：循环捕获、包装器 `recover` 失真与热路径逃逸
+## 第 5 章 · 典型故障与公开事故：包装器 `recover` 失真、方法值退化与泛型闭包崩溃
 
-以下三起公开事故与编译器缺陷均取自官方复盘与 Go 仓库追踪单，最后一节按真实常数构造网关热循环算例。
+以下三起公开编译器与运行时缺陷均取自 Go 官方仓库追踪单（均独立成案）；关于循环变量单槽复用引发的 Let's Encrypt Boulder 2020-02-29 CAA 复检故障（影响约 2.6% / 约 300 万张活跃证书，起因见 `letsencrypt/boulder#4681` [[31]](https://community.letsencrypt.org/t/2020-02-29-caa-rechecking-bug/114591)[[32]](https://github.com/letsencrypt/boulder/issues/4681)），完整复盘归属 [GS-09](./09-for-range-select.md)，本篇仅在第 2.4 节剖析其与循环闭包共享同源的堆箱别名拓扑。最后一节按真实分配常数构造高吞吐网关热循环算例。
 
-### 5.1 【公开事故】Let's Encrypt Boulder CAA 复检故障（2020-02-29，约 300 万张证书）
+### 5.1 【公开事故】方法包装器叠加内联、`OTAILCALL` 与 `-race` 致 `recover()` 失效三案
 
-- **时间与影响**：2020-02-29 03:08 UTC，Let's Encrypt 确认 Go 编写的 CA 软件 Boulder 存在 CAA 复检缺陷，03:10 UTC 停止签发，05:22 UTC 修复恢复 [[31]](https://community.letsencrypt.org/t/2020-02-29-caa-rechecking-bug/114591)。公告披露缺陷约于 2019-07-25 引入，影响约 2.6% 活跃证书（约 300 万张） [[31]](https://community.letsencrypt.org/t/2020-02-29-caa-rechecking-bug/114591)。
-- **根因**：起因见 `letsencrypt/boulder#4681`（CAA 复检返回大量重复的同域名子错误） [[32]](https://github.com/letsencrypt/boulder/issues/4681)。当多域名证书有 $`N`$ 个域名需复检时，Boulder 只挑了其中 1 个域名反复查了 $`N`$ 次，漏检其余 $`N - 1`$ 个 [[31]](https://community.letsencrypt.org/t/2020-02-29-caa-rechecking-bug/114591)。根源与 Go 1.22 前循环闭包共享同出一辙：`for k, v := range m` 跨迭代复用单一槽位，代码虽拷贝了键 `k`，却把 `&v` 传入转换函数，令所有授权对象共享同一指针地址 [[6]](https://go.dev/doc/go1.22)[[8]](https://go.dev/blog/loopvar-preview)。
-- **处置与遗留**：Boulder 紧急补齐值拷贝；语言层面此类高频事故直接推动 Go 1.21 `GOEXPERIMENT=loopvar` 预览与 Go 1.22 正式切换按迭代独立变量（Google 内部自 2023 年 5 月起在生产工具链全量开启四个月零线上故障） [[8]](https://go.dev/blog/loopvar-preview)。仍停留在 `go 1.21` 以下的模块或显式把循环外变量带入闭包的写法，仍需人工防别名。
+- **中栈内联破坏 `(*T).M` 恢复（`golang/go#23557`，2018-01）**：当值方法 `(T).M` 内含 `recover()` 且调用方通过方法表达式 `m := (*T).M; defer m(&T{})` 注册延迟恢复时，编译器生成带 `WRAPPER` 标志的 `(*T).M` 指针包装器。开启中栈内联（`-l=4`）后，`(T).M` 被内联进 `(*T).M`；但序言仍按 `WRAPPER` 约定改写 `gp.panic.argp` 指向包装器调用者的参数帧，使 `recover()` 误判帧边界返回 `nil`，本应恢复的 panic 直接穿透崩溃 [[28]](https://github.com/golang/go/issues/23557)。
+- **`defer` 包装器与 `OTAILCALL` 反转 `recover()`（`golang/go#73916`，2025-05）**：Go 1.22–1.24 中，`func callRecover() { recover() }` 经 `func F(int) { callRecover() }` 被 `defer F(1)` 延迟调用时，按规范 `recover()` 并非由延迟函数直接调用，本应返回 `nil` 并继续崩溃；但带参 `defer` 包装器叠加内联与 `OTAILCALL` 导致内联树父节点失真，结果 `recover()` 违规吞掉了 panic（关闭内联即恢复正常），最终经 `CL 677675` 修正包装器与尾调用的内联树父节点根治 [[29]](https://github.com/golang/go/issues/73916)。
+- **提升方法包装器 nil panic 在 `-race` 下升级为 `fatal`（`golang/go#81959`，2026-10）**：在 `darwin/arm64` 与 `linux/arm64` 开启 `-race` 且调用帧存在开放编码 `defer` 时，对嵌入提升方法包装器触发的可恢复 nil 指针 panic 会破坏栈展开，升级为不可恢复的运行时崩溃 `traceback did not unwind completely` [[30]](https://github.com/golang/go/issues/81959)。
 
-### 5.2 【公开事故】方法包装器叠加内联、`OTAILCALL` 与 `-race` 致 `recover()` 失效三案
+### 5.2 【公开事故】`iter.Seq` 返回方法值触发堆逃逸与 10.8× 退化（`golang/go#80714`，2026-08）
 
-- **中栈内联破坏 `(*T).M` 恢复（`golang/go#23557`，2018-01）**：值方法 `(T).M` 内含 `recover()` 且通过 `m := (*T).M; defer m(&T{})` 注册时，中栈内联（`-l=4`）将 `(T).M` 展开进带 `WRAPPER` 标志的 `(*T).M`；包装器序言改写 `gp.panic.argp` 后导致 `recover()` 误判栈帧返回 `nil`，panic 直接穿透崩溃 [[28]](https://github.com/golang/go/issues/23557)。
-- **`defer` 包装器与 `OTAILCALL` 反转 `recover()`（`golang/go#73916`，2025-05）**：Go 1.22–1.24 中间接调用 `recover()` 的带参 `defer F(1)` 本应返回 `nil` 并继续崩溃，但 `defer` 包装器叠加内联与 `OTAILCALL` 使内联树父节点失真，导致 `recover()` 违规吞掉 panic，最终由 `CL 677675` 修正 [[29]](https://github.com/golang/go/issues/73916)。
-- **提升方法包装器 nil panic 在 `-race` 下升级为 `fatal`（`golang/go#81959`，2026-10）**：`darwin/arm64` 与 `linux/arm64` 开启 `-race` 且存在开放编码 `defer` 时，提升方法包装器内的可恢复 nil 指针 panic 会演变为不可恢复的 `traceback did not unwind completely` [[30]](https://github.com/golang/go/issues/81959)。
+- **时间与现象**：2026 年 8 月提报的 `golang/go#80714`（Go 1.25.12，`darwin/arm64`，Apple M2）复现了 `iter.Seq` 方法值的逃逸盲区：编写 `func (Kind) Seq() iter.Seq[Kind] { return Kind(0).Iter }` 并在热点循环中执行 `for range Kind(0).Seq()` 时，`BenchmarkMethodSeq` 耗时 24.94 ns/op、分配 24 B/op 与 2 allocs/op，而等价手写循环 `BenchmarkManual` 仅 2.301 ns/op、0 allocs/op——慢出 10.8 倍 [[27]](https://github.com/golang/go/issues/80714)。
+- **根因与处置**：查看 `-gcflags='-m=2'` 诊断可知，尽管 `Kind.Seq`（cost = 4）被成功内联，底层驱动函数 `Kind.Iter` 因 cost = 85 略超默认 80 节点预算拒绝内联，导致 `Kind(0).Iter` 的 `MethodValueType` 结构体（16 B）与迭代器状态槽（8 B）均被迫上堆，无法触发逃逸消除 [[27]](https://github.com/golang/go/issues/80714)。截至 2026 年 12 月该追踪单仍处于 `open` 状态，热路径需控制驱动函数在 80 节点以内或改为显式回调入参。
 
-### 5.3 【公开事故】`iter.Seq` 返回方法值触发堆逃逸与 10.8× 退化（`golang/go#80714`，2026-08）
+### 5.3 【公开事故】跨包泛型方法闭包叠加栈增长触发 `SIGSEGV`（`golang/go#83372`，2026-11）
 
-2026 年 8 月提报的 `golang/go#80714`（Go 1.25.12，Apple M2）复现了 `iter.Seq` 方法值的真实逃逸盲区：写 `func (Kind) Seq() iter.Seq[Kind] { return Kind(0).Iter }` 并在循环中 `for range Kind(0).Seq()` 时，`BenchmarkMethodSeq` 耗时 24.94 ns/op、分配 24 B/op 与 2 allocs/op，而手写循环 `BenchmarkManual` 仅 2.301 ns/op、0 allocs/op——慢出 10.8 倍 [[27]](https://github.com/golang/go/issues/80714)。`-gcflags='-m=2'` 揭示症结：`Kind.Seq`（cost = 4）虽被内联，但底层 `Kind.Iter` 因 cost = 85 略超 80 预算未能内联，导致 `Kind(0).Iter` 这个 `MethodValueType` 与迭代器状态机无法消除逃逸（截至 2026 年 12 月仍处于 `open` 状态） [[27]](https://github.com/golang/go/issues/80714)。
+- **时间与现象**：2026 年 11 月，社区在 Go 1.26.0–1.26.11（`linux/amd64`）上提报 `golang/go#83372`：跨多个包（`p`、`q`、`r`、`main`）通过闭包调用一个泛型方法、经高阶辅助函数 `q.Twice` 执行该闭包并在过程中触发 goroutine 连续栈增长时，默认编译产物当场触发 `SIGSEGV`（`unexpected fault address 0x100000000`，`fatal error: fault`）；而使用 `-gcflags=all='-N -l'` 关闭优化与内联后程序正常退出 [[35]](https://github.com/golang/go/issues/83372)。
+- **根因与处置**：二分定位追溯至 Unified IR 启用提交；编译器排查显示，不同包在分别实例化同一泛型形状方法 `Box[shape.[]uint8].Call` 时，因跨包交错去虚拟化与内联深度不同，一侧逃逸分析判定接收者或闭包参数留在栈上，另一侧判定其逃逸至堆，叠加链接器在同名符号间误共享蹦床（后续 `CL 874261` 修复 `cmd/link: avoid incorrectly sharing trampolines between symbols with same name`），最终在栈复制更新指针后落向非法地址 [[35]](https://github.com/golang/go/issues/83372)。该案凸显了泛型方法字典、闭包上下文、交错内联与链接器蹦床四者交汇时的调试思路：遇优化版崩溃而 `-N -l` 正常时，先缩小跨包泛型闭包与栈增长触发面。
 
 ### 5.4 【示意】高 QPS 网关在热路径每请求构造方法值与多变量引用闭包的 GC 放大
 
@@ -378,24 +376,26 @@ if internal/abi.FuncPCABIInternal(fn) == internal/abi.FuncPCABIInternal(Concrete
 
 按决策树改用静态方法表达式 `(*Counter).AddVal`（或启动期预构建复用指针方法值）并将 4 个 `string` 放入请求复用结构体显式传参，这两处回调本身的分配即可压回 0 B/s、0 allocs/s。
 
-![回调与多态选型三问：在函数值、方法表达式与接口间取舍](assets/10-function-closure/fig-09.svg)
-
 ---
 
 ## 第 6 章 · Runbook：函数值、闭包逃逸与方法包装器排障清单
 
-- [ ] **排查闭包按引用捕获与 128 B 悬崖**：运行 `go build -gcflags='-m=2' ./pkg/... 2>&1 | grep 'capturing by'`；若热路径出现 `capturing by ref` 且 `assign=false addr=false` 而 `width > 128`，说明只读大结构体越过 128 B 阈值被迫迁堆，将必需标量字段提前抽出为独立局部变量或显式传指针即可压回单次分配 [[17]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/escape/escape.go)。
-- [ ] **核查热路径方法值逃逸**：运行 `go build -gcflags='-m=2' ./pkg/... 2>&1 | grep -E '\.[A-Z][A-Za-z0-9_]* escapes to heap'`；若每秒超 10,000 次的热函数里存在方法值逃逸（指针接收者 16 B/op、值接收者 $`\text{SC}(8+\text{sizeof}(T))`$），改为方法表达式 `(*T).M` 或初始化期预构建复用 [[16]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/walk/closure.go)。
+热路径回调选型与改造可先对照以下决策树，再按 12 项清单逐一核查：
+
+![回调与多态选型三问：在函数值、方法表达式与接口间取舍](assets/10-function-closure/fig-09.svg)
+
+- [ ] **排查闭包按引用捕获与 128 B 悬崖**：运行 `go build -gcflags='-m=2' ./pkg/... 2>&1 | grep 'capturing by'`；若热路径出现 `capturing by ref` 且 `assign=false addr=false` 而 `width > 128`，说明只读大结构体越过 128 B 阈值被迫迁堆，将必需标量字段提前抽出为独立局部变量或显式传指针即可压回单次分配。
+- [ ] **核查热路径方法值逃逸**：运行 `go build -gcflags='-m=2' ./pkg/... 2>&1 | grep -E '\.[A-Z][A-Za-z0-9_]* escapes to heap'`；若每秒超 10,000 次的热函数里存在方法值逃逸（指针接收者 16 B/op、值接收者 $`\text{SC}(8+\text{sizeof}(T))`$），改为方法表达式 `(*T).M` 或初始化期预构建复用。
 - [ ] **定位 `-fm` 蹦床与 `funcval` 分配热点**：执行 `go tool pprof -top -alloc_objects 'http://127.0.0.1:6060/debug/pprof/allocs?seconds=30'`；若 `*.func1` 或 `*-fm` 的外层构造函数占总 `alloc_objects` 超过 5.0%，用 `pprof -list <Func>` 检查循环内新建回调（见 [GS-20](./20-runtime-metrics-trace.md)）。
-- [ ] **反汇编确认 `-fm` 蹦床与 `OTAILCALL`**：运行 `go tool objdump -s '\-fm$' ./app | head -n 60` 与 `go build -gcflags='-d=tailcall=1' ./...`；若热回调出现 `MOVQ 8(DX)`（`amd64`）或 `MOVD 8(R26)`（`arm64`）后二次跳转，评估改用方法表达式或直接调用 [[11]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/abi-internal.md)[[19]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/noder/reader.go)。
-- [ ] **拦截长生命周期闭包对大对象的隐式保活**：对上涨的堆快照执行 `go tool pprof -top -inuse_space http://127.0.0.1:6060/debug/pprof/heap` 并 `peek func`；若根路径经由 `funcval`（全局表、timer 或 `gobuf.ctxt`），检查闭包是否误捕整张配置结构体或大 `[]byte` 切片，缩窄捕获字段切断保活链 [[14]](https://github.com/golang/go/blob/go1.26.1/src/runtime/stack.go)。
-- [ ] **审计 Go 1.22 升级后的循环变量逃逸与单测变化**：升级 `go.mod` 至 `go 1.22+` 前后跑 `go build -gcflags=all=-d=loopvar=2 ./... 2>&1 | grep 'loop variable'` 统计新增堆分配循环；遇单测失败立刻运行 `bisect -compile=loopvar go test ./...` 定位具体行 [[6]](https://go.dev/doc/go1.22)[[9]](https://go.dev/wiki/LoopvarExperiment)。
-- [ ] **核验 `iter.Seq` 迭代器是否因方法值退化**：跑 `go test -bench=. -benchmem` 与 `-gcflags='-m=2'`；若 `allocs/op > 0` 或驱动函数 `cost > 80` 拒绝内联致耗时超过手写循环 2.0×（参见 `#80714` 的 10.8×），精简驱动函数压入 80 节点内或改为显式回调入参 [[27]](https://github.com/golang/go/issues/80714)。
-- [ ] **验证 PGO 是否去虚拟化热点函数值**：收集 `default.pgo` 后执行 `go build -pgo=default.pgo -gcflags='-d=pgodevirtualize=2,pgodebug=2' ./... 2>&1 | grep 'PGO devirtualizing'`；若热点 `fn()` 未命中，核查是否因带上下文闭包受 `#64675` 限制，必要时改为顶层函数或小接口解锁 2,000 节点热点内联 [[20]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/devirtualize/pgo.go)[[26]](https://github.com/golang/go/issues/64675)。
-- [ ] **诊断 `runtime.panicwrap` 与 nil 接口方法值崩溃**：栈顶报 `runtime.panicwrap` 时排查类型化 nil `*T` 流入接口或 `(*T).M` 包装器的上游入口并补判空；崩溃落在 `fn := iface.M` 赋值行则对应 `OCHECKNIL(OITAB)` 早检，先判 `iface != nil` 再建值 [[15]](https://github.com/golang/go/blob/go1.26.1/src/runtime/error.go)[[16]](https://github.com/golang/go/blob/go1.26.1/src/cmd/compile/internal/walk/closure.go)。
-- [ ] **用编译期断言防方法集不匹配静默落空**：对需满足可选扩展接口的类型，在包内加 `var _ TargetIface = (*MyType)(nil)` 或 `var _ TargetIface = MyType{}`，防止值类型误传导致 `UncommonType` 断言落空 [[21]](https://github.com/golang/go/blob/go1.26.1/src/internal/abi/type.go)。
-- [ ] **在默认构建与 `-race` 下双测跨包装器 `recover()`**：CI 同时覆盖默认构建与 `go test -race ./...` 下的 `defer recover()` 与 nil 接收者用例；若与 `-gcflags=all='-N -l'` 行为不一致，将 `defer` 改写为显式匿名闭包直接调用 `recover()` [[28]](https://github.com/golang/go/issues/23557)[[29]](https://github.com/golang/go/issues/73916)[[30]](https://github.com/golang/go/issues/81959)。
-- [ ] **审计 `reflect.MakeFunc` 与 `Value.Method` 热路径**：在 `pprof` CPU 剖面中检索 `reflect.makeFuncStub` 与 `reflect.methodValueCall`；二者合计 CPU 超过 1.0% 或高频触发分配时，用 `go:generate` 或泛型静态分发替换，剥离 `[]reflect.Value` 装箱开销 [[22]](https://github.com/golang/go/blob/go1.26.1/src/reflect/makefunc.go)。
+- [ ] **反汇编确认 `-fm` 蹦床与 `OTAILCALL`**：运行 `go tool objdump -s '\-fm$' ./app | head -n 60` 与 `go build -gcflags='-d=tailcall=1' ./...`；若热回调出现 `MOVQ 8(DX)`（`amd64`）或 `MOVD 8(R26)`（`arm64`）后二次跳转，评估改用方法表达式或直接调用。
+- [ ] **拦截长生命周期闭包对大对象的隐式保活**：对上涨的堆快照执行 `go tool pprof -top -inuse_space http://127.0.0.1:6060/debug/pprof/heap` 并 `peek func`；若根路径经由 `funcval`（全局表、timer 或 `gobuf.ctxt`），检查闭包是否误捕整张配置结构体或大 `[]byte` 切片，缩窄捕获字段切断保活链。
+- [ ] **审计 Go 1.22 升级后的循环变量逃逸与单测变化**：升级 `go.mod` 至 `go 1.22+` 前后跑 `go build -gcflags=all=-d=loopvar=2 ./... 2>&1 | grep 'loop variable'` 统计新增堆分配循环；遇单测失败立刻运行 `bisect -compile=loopvar go test ./...` 定位具体行。
+- [ ] **核验 `iter.Seq` 迭代器是否因方法值退化**：跑 `go test -bench=. -benchmem` 与 `-gcflags='-m=2'`；若 `allocs/op > 0` 或驱动函数 `cost > 80` 拒绝内联致耗时超过手写循环 2.0×（参见 `#80714` 的 10.8×），精简驱动函数压入 80 节点内或改为显式回调入参。
+- [ ] **验证 PGO 是否去虚拟化热点函数值**：收集 `default.pgo` 后执行 `go build -pgo=default.pgo -gcflags='-d=pgodevirtualize=2,pgodebug=2' ./... 2>&1 | grep 'PGO devirtualizing'`；若热点 `fn()` 未命中，核查是否因带上下文闭包受 `#64675` 限制，必要时改为顶层函数或小接口解锁 2,000 节点热点内联。
+- [ ] **诊断 `runtime.panicwrap` 与 nil 接口方法值崩溃**：栈顶报 `runtime.panicwrap` 时排查类型化 nil `*T` 流入接口或 `(*T).M` 包装器的上游入口并补判空；崩溃落在 `fn := iface.M` 赋值行则对应 `OCHECKNIL(OITAB)` 早检，先判 `iface != nil` 再建值。
+- [ ] **用编译期断言防方法集不匹配静默落空**：对需满足可选扩展接口的类型，在包内加 `var _ TargetIface = (*MyType)(nil)` 或 `var _ TargetIface = MyType{}`，防止值类型误传导致 `UncommonType` 断言落空。
+- [ ] **在默认构建与 `-race` 下双测跨包装器 `recover()`**：CI 同时覆盖默认构建与 `go test -race ./...` 下的 `defer recover()` 与 nil 接收者用例；若与 `-gcflags=all='-N -l'` 行为不一致，将 `defer` 改写为显式匿名闭包直接调用 `recover()`。
+- [ ] **审计 `reflect.MakeFunc` 与 `Value.Method` 热路径**：在 `pprof` CPU 剖面中检索 `reflect.makeFuncStub` 与 `reflect.methodValueCall`；二者合计 CPU 超过 1.0% 或高频触发分配时，用 `go:generate` 或泛型静态分发替换，剥离 `[]reflect.Value` 装箱开销。
 
 ---
 
@@ -490,6 +490,8 @@ if internal/abi.FuncPCABIInternal(fn) == internal/abi.FuncPCABIInternal(Concrete
 [33] draveness. Go 语言设计与实现 [books] (2020) [https://draven.co/golang/](https://draven.co/golang/)
 
 [34] Changkun Ou (golang.design). Go 语言原本 / Go: Under the Hood [books] (2026) [https://golang.design/under-the-hood/](https://golang.design/under-the-hood/)
+
+[35] Go Issue #83372. cmd/compile: generic method and retry closure crash after stack growth (2026) [https://github.com/golang/go/issues/83372](https://github.com/golang/go/issues/83372)
 
 ---
 
