@@ -13,7 +13,7 @@
     "工具链与演进"
   ],
   "min_chars": 20000,
-  "max_chars": 55000,
+  "max_chars": 48000,
   "min_figs": 8,
   "min_refs": 15,
   "min_runbook_items": 8
