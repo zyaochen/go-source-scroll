@@ -16,7 +16,6 @@ Exit code 1 if a spec fails the engine's checks or an SVG is stale; 2 if the eng
 """
 
 import glob
-import json
 import os
 import shutil
 import subprocess
