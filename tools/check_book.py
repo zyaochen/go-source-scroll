@@ -52,7 +52,9 @@ FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 
 BANNED = [r"公司内部", r"我们公司", r"我司", r"内网"]
 BANNED_FILE = Path(
-    os.environ.get("CHECK_BOOK_BANNED", Path.home() / ".config" / "check-book" / "banned.txt")
+    os.environ.get(
+        "CHECK_BOOK_BANNED", Path.home() / ".config" / "check-book" / "banned.txt"
+    )
 )
 
 TONE_ERRORS = [
@@ -122,7 +124,9 @@ def banned_terms():
     extra = []
     if BANNED_FILE.is_file():
         lines = BANNED_FILE.read_text(encoding="utf-8").splitlines()
-        extra = [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+        extra = [
+            ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")
+        ]
     return BANNED + extra
 
 
@@ -159,7 +163,9 @@ def figure_checks(prose):
             if spec.is_file():
                 data = json.loads(spec.read_text(encoding="utf-8"))
                 if data.get("title") and data["title"] != alt:
-                    errors.append(f"figure {src} alt {alt!r} != spec title {data['title']!r}")
+                    errors.append(
+                        f"figure {src} alt {alt!r} != spec title {data['title']!r}"
+                    )
     return errors, used
 
 
@@ -174,7 +180,9 @@ def check_article(path, strict_links=True):
         errors.append(f'first line must be "# {PREFIX}-NN｜stage｜title"')
     else:
         if m.group(1) != path.name[:2]:
-            errors.append(f"heading number {PREFIX}-{m.group(1)} does not match file name")
+            errors.append(
+                f"heading number {PREFIX}-{m.group(1)} does not match file name"
+            )
         if m.group(2) not in STAGES:
             errors.append(f"unknown stage {m.group(2)!r}; one of {sorted(STAGES)}")
     if not re.search(r"^> \S", text[:2000], re.MULTILINE):
@@ -205,7 +213,9 @@ def check_article(path, strict_links=True):
         if n not in refs:
             errors.append(f"[[{n}]] cited but not in the reference list")
         elif urls != {refs[n]}:
-            errors.append(f"[[{n}]] links to {sorted(urls)} but the list says {refs[n]}")
+            errors.append(
+                f"[[{n}]] links to {sorted(urls)} but the list says {refs[n]}"
+            )
     for n in sorted(set(refs) - set(cited)):
         errors.append(f"reference [{n}] is never cited")
     if len(refs) < LIMITS["min_refs"]:
@@ -228,10 +238,14 @@ def check_article(path, strict_links=True):
         if not heads:
             errors.append("missing a ## …Runbook… section")
         else:
-            section = re.split(r"^## ", body[heads[-1].end() :], maxsplit=1, flags=re.MULTILINE)[0]
+            section = re.split(
+                r"^## ", body[heads[-1].end() :], maxsplit=1, flags=re.MULTILINE
+            )[0]
             items = len(re.findall(r"^\s*- \[ \] ", section, re.MULTILINE))
             if items < need:
-                errors.append(f"Runbook has {items} checklist items, need at least {need}")
+                errors.append(
+                    f"Runbook has {items} checklist items, need at least {need}"
+                )
 
     # links to other articles must resolve; the footer links the index
     sink = errors if strict_links else warns
@@ -260,7 +274,9 @@ def math_checks(prose):
     for n, line in enumerate(prose.splitlines(), 1):
         if line.lstrip().startswith("$$"):
             if "$$`" in line:
-                errors.append(f"line {n}: display math must be $$...$$ without backticks")
+                errors.append(
+                    f"line {n}: display math must be $$...$$ without backticks"
+                )
             continue
         rest = re.sub(r"\$`[^`]*`\$", "", line)
         rest = re.sub(r"`[^`]*`", "", rest)
@@ -302,7 +318,9 @@ def word_checks(prose, warns):
         errors.append(
             f"{inline} inline bold spans in prose, keep at most {LIMITS['max_inline_bold']}"
         )
-    contrast = len(re.findall(r"(?:不是|并非|从未是|从不是)[^。！？\n]{0,40}而是", prose))
+    contrast = len(
+        re.findall(r"(?:不是|并非|从未是|从不是)[^。！？\n]{0,40}而是", prose)
+    )
     if contrast > LIMITS["max_contrast"]:
         errors.append(
             f"{contrast} 不是/并非…而是 sentences, keep at most {LIMITS['max_contrast']}"

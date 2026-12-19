@@ -15,7 +15,9 @@ def article(**over):
         "callout": "> 🎯 **这篇文档解决什么问题**：示例。\n>\n> 使用方式：示例。",
         "lead": "## 导读 · 先给结论\n\n"
         + "".join(f"- 结论[[{i}]](https://example.org/{i})\n" for i in range(1, 16)),
-        "figs": "".join(f"![图 {i}](assets/02-queueing/fig-{i:02d}.svg)\n\n" for i in range(1, 9)),
+        "figs": "".join(
+            f"![图 {i}](assets/02-queueing/fig-{i:02d}.svg)\n\n" for i in range(1, 9)
+        ),
         "pad": "正文。" * 7200,
         "runbook": "## 第 8 章 · Runbook：排查长事务与死锁\n\n"
         + "".join(f"- [ ] 第 {i} 步\n" for i in range(1, 9)),
@@ -71,7 +73,9 @@ class CheckBookTest(unittest.TestCase):
             article(
                 callout="> 队列利用率超过拐点后，尾延迟会先于均值恶化。",
                 lead="## 核心结论\n\n"
-                + "".join(f"- 结论[[{i}]](https://example.org/{i})\n" for i in range(1, 16)),
+                + "".join(
+                    f"- 结论[[{i}]](https://example.org/{i})\n" for i in range(1, 16)
+                ),
             )
         )
         self.assertEqual(errors, [])
@@ -101,7 +105,9 @@ class CheckBookTest(unittest.TestCase):
 
     def test_zero_min_runbook_items_skips_runbook_requirement(self):
         check_book.configure({**CONFIG, "min_runbook_items": 0})
-        errors, _ = self.run_check(article(runbook="## 第 8 章 · 反事实推演\n\n推演正文。"))
+        errors, _ = self.run_check(
+            article(runbook="## 第 8 章 · 反事实推演\n\n推演正文。")
+        )
         self.assertEqual(errors, [])
 
     def test_config_rejects_unknown_and_missing_keys(self):
@@ -150,7 +156,10 @@ class CheckBookTest(unittest.TestCase):
         self.assertEqual(sum("ledger metaphor" in e for e in errors), 3)
 
     def test_allowed_ledger_words_pass(self):
-        pad = "正文。" * 7200 + "云厂商账单里的实例费，跨机房实时对账、转账事务与核心账务账户账号。"
+        pad = (
+            "正文。" * 7200
+            + "云厂商账单里的实例费，跨机房实时对账、转账事务与核心账务账户账号。"
+        )
         errors, _ = self.run_check(article(pad=pad))
         self.assertEqual(errors, [])
 
@@ -159,7 +168,9 @@ class CheckBookTest(unittest.TestCase):
         self.assertEqual(errors, [])
 
     def test_runbook_needs_checklist(self):
-        errors, _ = self.run_check(article(runbook="## 第 8 章 · Runbook\n\n- 只有一条\n"))
+        errors, _ = self.run_check(
+            article(runbook="## 第 8 章 · Runbook\n\n- 只有一条\n")
+        )
         self.assertTrue(any("Runbook has 0" in e for e in errors))
 
     def test_heading_number_must_match_file(self):
@@ -167,7 +178,9 @@ class CheckBookTest(unittest.TestCase):
         self.assertTrue(any("does not match file name" in e for e in errors))
 
     def test_inline_math_needs_backticks(self):
-        pad = "正文。" * 7200 + "\n\n乘积 $0.999^{10}$ 约 99%。\n\n合法 $`0.99^{100}`$。"
+        pad = (
+            "正文。" * 7200 + "\n\n乘积 $0.999^{10}$ 约 99%。\n\n合法 $`0.99^{100}`$。"
+        )
         errors, _ = self.run_check(article(pad=pad))
         self.assertEqual(sum("inline math" in e for e in errors), 1)
 
@@ -181,7 +194,9 @@ class CheckBookTest(unittest.TestCase):
         self.assertTrue(any("absolute home path" in e for e in errors))
 
     def test_three_inline_bold_spans_pass(self):
-        pad = "正文。" * 7200 + "\n\n" + "".join(f"第 {i} 句**强调**。" for i in range(3))
+        pad = (
+            "正文。" * 7200 + "\n\n" + "".join(f"第 {i} 句**强调**。" for i in range(3))
+        )
         errors, _ = self.run_check(article(pad=pad))
         self.assertEqual(errors, [])
 

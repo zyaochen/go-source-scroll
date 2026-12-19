@@ -26,7 +26,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FIG = os.path.join(ROOT, "figures")
 ASSETS = os.path.join(ROOT, "book", "assets")
 ENGINE = os.environ.get(
-    "SKETCH_FIGURE", os.path.expanduser("~/.claude/skills/sketch-figure/scripts/sketch.py")
+    "SKETCH_FIGURE",
+    os.path.expanduser("~/.claude/skills/sketch-figure/scripts/sketch.py"),
 )
 
 
@@ -87,7 +88,9 @@ def main(argv):
     for spec in todo:
         rel = os.path.relpath(spec, ROOT)
         article = os.path.basename(os.path.dirname(spec))
-        target = os.path.join(ASSETS, article, "fig-" + os.path.basename(spec)[:-5] + ".svg")
+        target = os.path.join(
+            ASSETS, article, "fig-" + os.path.basename(spec)[:-5] + ".svg"
+        )
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with tempfile.TemporaryDirectory() as tmp:
             result, problems = build(spec, tmp, preview and not check)
@@ -111,7 +114,9 @@ def main(argv):
                     old = f.read()
             if old != svg:
                 bad += 1
-                print(f"STALE {os.path.relpath(target, ROOT)}: rebuild with tools/build_figures.py")
+                print(
+                    f"STALE {os.path.relpath(target, ROOT)}: rebuild with tools/build_figures.py"
+                )
                 continue
             print(f"OK    {rel}")
         else:
