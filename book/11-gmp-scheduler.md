@@ -254,7 +254,7 @@ Go 1.5 将默认 `GOMAXPROCS` 改为 `runtime.NumCPU()` [[5]](https://go.dev/doc
 
 ### 4.1 并行度与吞吐量配额的错位：Linux 100 ms CFS 窗口算术
 
-Go 官方博客精准指出了两套模型的鸿沟：`GOMAXPROCS` 限定并行度（同时运行协程的线程数），而 cgroup CPU limit 限定吞吐量（单周期内累计消耗的 CPU 时间） [[7]](https://go.dev/blog/container-aware-gomaxprocs)。Kubernetes 默认使用 100 ms 的 Linux CFS 周期（cgroup v2 `/sys/fs/cgroup/cpu.max`，v1 `cpu.cfs_period_us = 100000`，详见 [SRE-System · cgroups v2 与 PSI](https://zyaochen.github.io/sre-system/11-cgroups-v2-psi/)）。2.0 核容器每 100 ms 墙钟周期分得 200 ms CPU 预算；若跑在多核宿主机上且 `GOMAXPROCS = P` 满载启动（如请求突发或后台 GC 并发标记，见 [GS-17](./17-gc-mark-barrier.md)），耗尽与冻结时长为：
+Go 官方博客精准指出了两套模型的鸿沟：`GOMAXPROCS` 限定并行度（同时运行协程的线程数），而 cgroup CPU limit 限定吞吐量（单周期内累计消耗的 CPU 时间） [[7]](https://go.dev/blog/container-aware-gomaxprocs)。Kubernetes 默认使用 100 ms 的 Linux CFS 周期（cgroup v2 `/sys/fs/cgroup/cpu.max`，v1 `cpu.cfs_period_us = 100000`）。2.0 核容器每 100 ms 墙钟周期分得 200 ms CPU 预算；若跑在多核宿主机上且 `GOMAXPROCS = P` 满载启动（如请求突发或后台 GC 并发标记，见 [GS-17](./17-gc-mark-barrier.md)），耗尽与冻结时长为：
 
 $$
 t_{\text{exhaust}} = \min\!\left(100\text{ ms},\ \frac{L \times 100\text{ ms}}{P}\right), \qquad t_{\text{freeze}} = 100\text{ ms} - t_{\text{exhaust}}
@@ -387,7 +387,7 @@ mcommoninit(...)
 
 - [ ] **核对实际 `GOMAXPROCS` 与容器 CPU limit**：在容器内读 `cat /sys/fs/cgroup/cpu.max`（v1 读 `cpu.cfs_quota_us` 与 `cpu.cfs_period_us`），对照 `/sched/gomaxprocs:threads`。若 `GOMAXPROCS` 远超 `ceil(quota/period)`（如 2 核容器跑 16 或 64），先查版本与覆盖项。
 - [ ] **排查 Go 1.25 容器感知被静默关闭**：查 `tr '\0' '\n' < /proc/<pid>/environ | grep -E 'GOMAXPROCS|GODEBUG'`、检查是否仍导入 `go.uber.org/automaxprocs` 及 `go.mod` 是否低于 `go 1.25`，并看 `/godebug/non-default-behavior/containermaxprocs:events`。有明确 CPU limit 时删去旧覆盖，或调 `runtime.SetDefaultGOMAXPROCS()` 恢复原生默认 [[6]](https://go.dev/doc/go1.25)。
-- [ ] **量化 Linux CFS 限流比例与冻结时长**：查 `cat /sys/fs/cgroup/cpu.stat` 的 `nr_periods`/`nr_throttled`/`throttled_usec`（或 Prometheus 限流周期占比）。占比超 5.0% 且 P99 呈 50–100 ms 台阶时先对齐 `GOMAXPROCS`；若对齐后仍高，说明真实算力不足，需调高 CPU limit 或改用仅设 request（详见 [SRE-Debugging-Labs · PSI 与 CPU 限流](https://zyaochen.github.io/sre-debugging-labs/01-psi-cpu-throttling-ghost/)）。
+- [ ] **量化 Linux CFS 限流比例与冻结时长**：查 `cat /sys/fs/cgroup/cpu.stat` 的 `nr_periods`/`nr_throttled`/`throttled_usec`（或 Prometheus 限流周期占比）。占比超 5.0% 且 P99 呈 50–100 ms 台阶时先对齐 `GOMAXPROCS`；若对齐后仍高，说明真实算力不足，需调高 CPU limit 或改用仅设 request。
 - [ ] **识别小数核配额与 VPA 下取整死锁**：Go ≤1.24 配 `automaxprocs` + VPA 时，若 Pod limit 落入 `(1.0, 2.0)` 且 `/sched/gomaxprocs:threads` 跌到 1，将 VPA 最小 CPU 锁至 2 核并开整数步进，或升级 Go 1.25 改用 `max(2, ceil(L))` [[23]](https://engineering.grab.com/performance-bottlenecks-go-apps)。
 - [ ] **查 `runtime/metrics` 调度排队延迟**：观测 `/sched/latencies:seconds` P99（衡量 G 在 `_Grunnable` 等待上 CPU 耗时） [[16]](https://pkg.go.dev/runtime/metrics)。持续超 5.0 ms 而业务仅微秒级时，说明队列积压或存在长计算循环，转查 `schedtrace` 与 `trace`。
 - [ ] **注入 `GODEBUG=schedtrace=1000` 看队列与自旋水位**：采 30 秒 stderr `SCHED` 行。`idleprocs=0` 且 `runqueue > 4 * gomaxprocs`、本地槽 `[...]` 超 50 属算力饱和或 CFS 冻结；`idleprocs > 0` 且 `spinningthreads` 逼近 `gomaxprocs / 2`、`runqueue=0` 属 P 过剩空窃取。
@@ -410,16 +410,6 @@ mcommoninit(...)
 - 每 P `mcache` 内存分配器与对象分级：[GS-16｜内存与GC｜分配器：mspan、mcache、mcentral、mheap](./16-memory-allocator.md)
 - 连续栈增长、`_Gcopystack` 复制与 `g0` 系统栈：[GS-19｜内存与GC｜栈的增长、收缩与复制](./19-stack-management.md)
 - `runtime/metrics`、`pprof` 与 `go tool trace` 观测实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
-
-兄弟书稿延伸阅读：
-- Linux 内核 CFS 调度器、时间片与运行队列机制：[SRE-System · 进程调度器](https://zyaochen.github.io/sre-system/02-process-scheduler/)
-- Linux cgroup v2 CPU 带宽限额、CFS 限流与 PSI 观测：[SRE-System · cgroups v2 与 PSI](https://zyaochen.github.io/sre-system/11-cgroups-v2-psi/)
-- 线上 Go 服务调度器与 GC 的容量建模与 SLO 治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 容器 CPU 限流幽灵延迟的端到端取证演练：[SRE-Debugging-Labs · PSI 与 CPU 限流幽灵](https://zyaochen.github.io/sre-debugging-labs/01-psi-cpu-throttling-ghost/)
-- 生产环境 goroutine 泄漏与锁饥饿排障演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- 生产持续剖析与运行时性能观测体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
 
 ## 参考文献
 

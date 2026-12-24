@@ -120,7 +120,7 @@ type semTable [semTabSize]struct {
 | 32 | 731.1 | 22.8× | 870.0 | 27.2× | 65,020.0 | 高竞争（超 1.0 ms 切饥饿模式） |
 | 64 | 736.5 | 23.0× | 920.0 | 28.8× | 65,020.0 | 高竞争（超 1.0 ms 切饥饿模式） |
 
-从 `N=1` 到 `N=4`，即便不休眠，跨核 MESI 排他行弹跳已把耗时推高 6.9×（底层硬件见 [SRE-System · CPU 缓存与硬件](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)）；到 `N=64`，Go 1.14+ 饥饿模式仅比正常模式多约 25%（920.0 vs 736.5 ns/op），而 Go 1.9–1.13 会飙到 65,020.0 ns/op。把 `#33747` 基准参数（总任务 350.0 µs、临界区 3.5 µs、理想上限 100.0×）代入一阶公式，65.0 µs 交接税把串行段放大 19.6× 至 68.5 µs，全局吞吐天花板收束到：
+从 `N=1` 到 `N=4`，即便不休眠，跨核 MESI 排他行弹跳已把耗时推高 6.9×；到 `N=64`，Go 1.14+ 饥饿模式仅比正常模式多约 25%（920.0 vs 736.5 ns/op），而 Go 1.9–1.13 会飙到 65,020.0 ns/op。把 `#33747` 基准参数（总任务 350.0 µs、临界区 3.5 µs、理想上限 100.0×）代入一阶公式，65.0 µs 交接税把串行段放大 19.6× 至 68.5 µs，全局吞吐天花板收束到：
 
 $$
 S_{\max} = \frac{T_{\text{task}}}{T_{\text{cs}} + T_{\text{handoff}}} = \frac{350.0}{3.5 + 65.0} = 5.1\times
@@ -377,15 +377,6 @@ Trace 查明根因：一旦单协程等待跨过 1.0 ms 进入饥饿模式，`se
 - GC 标记、Mark Assist 与 `poolCleanup` STW 时机：[GS-17｜内存与GC｜标记、写屏障与 STW 的演化](./17-gc-mark-barrier.md)
 - `runtime/metrics`、`pprof` 与 `go tool trace`：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 - `-race` 向量时钟与 `testing/synctest`：[GS-22｜工具链与演进｜race detector、perf 与 testing 的内部](./22-race-perf-testing.md)
-
-兄弟书稿延伸阅读：
-- 生产锁竞争、伪共享与分片治理：[SRE-Runtime · 锁竞争与伪共享](https://zyaochen.github.io/sre-runtime/07-lock-contention-false-sharing/)
-- Go 协程泄漏与互斥锁饥饿演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- 多核 CPU 缓存一致性（MESI）与原子指令代价：[SRE-System · CPU 缓存与硬件](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- Linux futex、系统调用与锁观测：[SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)
-- 生产持续剖析与锁火焰图体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
 
 ## 参考文献
 

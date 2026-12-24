@@ -412,15 +412,6 @@ if internal/abi.FuncPCABIInternal(fn) == internal/abi.FuncPCABIInternal(Concrete
 - 内存分配器 68 档 Size Class 与 16 B Tiny 块：[GS-16｜内存与GC｜分配器：mspan、mcache、mcentral、mheap](./16-memory-allocator.md)
 - `runtime/metrics`、`pprof` 与 `go tool trace`：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 
-兄弟书稿延伸阅读：
-- Go 运行时调度、GC 压力与线上内存调优：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 线上内存泄漏与死锁剖析方法论：[SRE-Runtime · 线上内存泄漏与死锁剖析](https://zyaochen.github.io/sre-runtime/19-online-leak-deadlock-profiling/)
-- CPU 缓存行、分支目标缓冲（BTB）与硬件微架构：[SRE-System · CPU 缓存与硬件微架构](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- 生产 Go 协程泄漏与锁争用取证实操：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- 生产持续剖析（Continuous Profiling）与热点治理：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
-
 ## 参考文献
 
 [1] Russ Cox. Go 1.1 Function Calls (2013) [https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub](https://docs.google.com/document/d/1bMwCey-gmqZVTpRax-ESeVuZGmjwbocYs1iHplK-cjo/pub)

@@ -166,7 +166,7 @@ void _cgo_d9f37708a389_Cfunc_c_sum_ptr(void *v) {
 5. **复原 user G 栈**：C 返回后按 `SP = g.stack.hi - saved_depth` 精确恢复原 Go 栈指针。
 6. **重抢 P 与保活收尾（`exitsyscall`）**：递减 `mp.ncgo`、抢回 P 恢复调度，并对 `fn`/`arg`/`mp` 调用 `KeepAlive`，防止回调回滚 `syscallsp` 在 GC 眼里产生参数先死后活的时间倒流 [[18]](https://github.com/golang/go/blob/master/src/runtime/cgocall.go)。
 
-此外，C 库与 Go 共享进程信号表，若 C 覆盖 `SIGURG`/`SIGSEGV` 未设 `SA_ONSTACK` 会干扰异步抢占与栈保护（OS 边界详见 [SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)）。
+此外，C 库与 Go 共享进程信号表，若 C 覆盖 `SIGURG`/`SIGSEGV` 未设 `SA_ONSTACK` 会干扰异步抢占与栈保护。
 
 ![cgo 调用借 g0 栈存相对深度并在返回前重抢 P](assets/04-directives-codegen/fig-04.svg)
 
@@ -317,7 +317,7 @@ Go 1.26.1 受 Go 1 兼容性制约未给 `plugin` 标 `Deprecated:`，但 `src/p
 
 2015 年 12 月 10 日，Cockroach Labs 工程师 Tobias Grieger 发布《The cost and complexity of Cgo》，复盘 CockroachDB 通过 `cgo` 接入 RocksDB、Snappy、Protobuf、jemalloc 与 LZ4 时面临的全套边界代价 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)；次月 Dave Cheney 发表《cgo is not Go》进一步总结了跨界陷阱 [[34]](https://dave.cheney.net/2016/01/18/cgo-is-not-go)。
 
-复盘记录了三项关键证据：第一，在 `-gcflags '-l'` 关闭内联的 8 核最小基准下，空 `cgo` 调用 `BenchmarkCGO-8` 为 171 ns/op，纯 Go `BenchmarkGo-8` 为 1.83 ns/op，落差达 93.4×（文中约计 100×）；虽在重型存储调用下会被内部工作量摊薄，但高频使用 `C.CString`/`C.GoBytes` 跨界拷贝字节串会显著抬升 CPU 与 GC 负担 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)。第二，“Cgoroutines != Goroutines”——一次阻塞式 `cgo` 调用独占一条 OS 线程及兆字节级系统栈，将无界请求直接送入阻塞 C 函数会派生数百上千条线程，迅速触达系统进程/线程上限（原博客写作 `ulimit -r`，Linux 下对应用户进程/线程数上限为 `ulimit -u`）或 `debug.SetMaxThreads`（默认 10,000）导致进程终止 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)。第三，引入 `cgo` 随即失去 Go 1.5 开箱交叉编译，静态构建需追加 `-installsuffix`、`-extldflags "-static"` 与 `-a`，且 C 侧脱离 `pprof`、栈回溯与 Go 堆观测 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)[[34]](https://dave.cheney.net/2016/01/18/cgo-is-not-go)（堆外内存治理见 [SRE-Runtime · 原生分配器与堆外内存](https://zyaochen.github.io/sre-runtime/04-native-allocators-offheap/)）。
+复盘记录了三项关键证据：第一，在 `-gcflags '-l'` 关闭内联的 8 核最小基准下，空 `cgo` 调用 `BenchmarkCGO-8` 为 171 ns/op，纯 Go `BenchmarkGo-8` 为 1.83 ns/op，落差达 93.4×（文中约计 100×）；虽在重型存储调用下会被内部工作量摊薄，但高频使用 `C.CString`/`C.GoBytes` 跨界拷贝字节串会显著抬升 CPU 与 GC 负担 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)。第二，“Cgoroutines != Goroutines”——一次阻塞式 `cgo` 调用独占一条 OS 线程及兆字节级系统栈，将无界请求直接送入阻塞 C 函数会派生数百上千条线程，迅速触达系统进程/线程上限（原博客写作 `ulimit -r`，Linux 下对应用户进程/线程数上限为 `ulimit -u`）或 `debug.SetMaxThreads`（默认 10,000）导致进程终止 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)。第三，引入 `cgo` 随即失去 Go 1.5 开箱交叉编译，静态构建需追加 `-installsuffix`、`-extldflags "-static"` 与 `-a`，且 C 侧脱离 `pprof`、栈回溯与 Go 堆观测 [[33]](https://www.cockroachlabs.com/blog/the-cost-and-complexity-of-cgo/)[[34]](https://dave.cheney.net/2016/01/18/cgo-is-not-go)。
 
 ### 【公开事故】Go 1.14 `-d=checkptr` 上线触发 `etcd-io/bbolt` 崩溃与非指针放宽
 
@@ -375,7 +375,7 @@ Josh Rickmar 在 PR `#201`（commit `543c40a`，2020 年 3 月 19 日合入 `v1.
 - [ ] **量化 `cgo` 边界与 `cgoCheckPointer` CPU 占比**：采 30 秒 CPU `pprof` 汇总 `cgocall`/`asmcgocall`/`cgoCheckPointer`/`cgoCheckUnknownPointer`。合计超 5.0% 时改 32–128 项批处理；后者突出时消除实参 `unsafe.Pointer` 强转改传具名指针。
 - [ ] **用 `GOEXPERIMENT=cgocheck2` 严查跨界指针违例**：预发环境执行 `GOEXPERIMENT=cgocheck2 go test ./...` 捕获 `unpinned Go pointer stored into non-Go memory`；需 C 跨调用持有的状态改用 `cgo.Handle`（配 `Delete`）或 `runtime.Pinner`（配 `Unpin`）。
 - [ ] **排查 `cgo` 阻塞引发的 OS 线程膨胀**：核对 `/debug/pprof/threadcreate?debug=1` 与 `/sched/threads:threads`。线程数持续超过 `4 * GOMAXPROCS` 且逼近 500 时，先用 `GODEBUG=netdns=go` 排除 `cgo` DNS 解析，再为阻塞 C 库加 32–64 并发有界池。
-- [ ] **拆分 Go 堆泄漏与 C 堆外内存泄漏**：比对容器 `memory.current` 与 `/memory/classes/total:bytes`。差值持续增长超 500 MiB 且 `pprof` 堆稳定时，排查 C 库未释放内存或 `glibc` 多线程 arena（见 [SRE-Runtime](https://zyaochen.github.io/sre-runtime/04-native-allocators-offheap/)）。
+- [ ] **拆分 Go 堆泄漏与 C 堆外内存泄漏**：比对容器 `memory.current` 与 `/memory/classes/total:bytes`。差值持续增长超 500 MiB 且 `pprof` 堆稳定时，排查 C 库未释放内存或 `glibc` 多线程 arena。
 - [ ] **核查 C 库信号处理器覆盖冲突**：引入 C 库后若出现 STW 安全点延迟或抢占异常，核实 C 初始化未覆盖 `SIGURG`/`SIGSEGV` 或已附带 `SA_ONSTACK`。
 - [ ] **在 CI 固化 `go generate` 漂移与版本锁定门禁**：执行 `go generate ./... && git diff --exit-code`，有未提交 diff 即拦截；Go 1.24+ 核查 `go.mod` `tool` 指令锁定生成器版本并移除旧 `tools.go`。
 - [ ] **干跑审计 `go:generate` 误匹配**：变更前跑 `go generate -n -v -x ./...`，确认多行字符串或块注释内无顶格误匹配，且生成文件头满足 `^// Code generated .* DO NOT EDIT\.$`。
@@ -396,14 +396,6 @@ Josh Rickmar 在 PR `#201`（commit `543c40a`，2020 年 3 月 19 日合入 `v1.
 - 连续栈增长、复制与 `g0` 系统栈：[GS-19｜内存与GC｜栈的增长、收缩与复制](./19-stack-management.md)
 - `go.mod` MVS 与 Go 1.24 `tool` 指令：[GS-21｜工具链与演进｜go modules、MVS 与供应链演进](./21-go-modules-mvs.md)
 - `-race` 竞态检测器原理：[GS-22｜工具链与演进｜race detector、perf 与 testing 的内部](./22-race-perf-testing.md)
-
-兄弟书稿延伸阅读：
-- Linux 系统调用、OS 线程栈与内核切换：[SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)
-- C 堆外内存、`glibc` arena 与 `jemalloc` 排障：[SRE-Runtime · 原生分配器与堆外内存](https://zyaochen.github.io/sre-runtime/04-native-allocators-offheap/)
-- 构建工具链依赖锁定与软件供应链安全：[SRE-Security · 软件供应链 SLSA 与 Sigstore](https://zyaochen.github.io/sre-security/16-supply-chain-slsa-sigstore/)
-- Go 协程与线程排障演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-
----
 
 ## 参考文献
 

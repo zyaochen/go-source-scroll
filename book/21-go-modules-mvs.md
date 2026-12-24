@@ -18,7 +18,7 @@
 - **`vendor` 一致性核对与 Go 1.24 `tool` 指令收口离线构建与可执行工具链**：Go 1.14 起存在顶层 `vendor/` 即默认 `-mod=vendor`，由 `checkVendorConsistency` 核对 `vendor/modules.txt` 的 `## explicit` 与 `replace` 映射 [[17]](https://go.dev/doc/go1.14)[[27]](https://github.com/golang/go/blob/master/src/cmd/go/internal/modload/vendor.go)。Go 1.24 落地 `tool` 指令与 `go get -tool`（`#48429`），取代 `tools.go` 空导入并缓存工具二进制于 `GOCACHE`，可借 `-modfile` 隔离研发依赖 [[22]](https://go.dev/doc/go1.24)[[28]](https://github.com/golang/go/issues/48429)。
 - **透明日志保障全网一致而非代码无毒，代理缓存本身也带来新攻击面**：2021 年 11 月至 2025 年 2 月，仿冒包 `github.com/boltdb-go/bolt@v1.3.1` 借 `proxy.golang.org` 永久缓存与 GitHub 可变标签脱同步潜伏 39 个月（`GO-2025-3451`） [[33]](https://socket.dev/blog/malicious-package-exploits-go-module-proxy-caching-for-persistence)[[34]](https://pkg.go.dev/vuln/GO-2025-3451)；VulnCheck 2023 年 12 月测出超 15,000 个 Go 模块仓库（超 800,000 个模块版本，占 2,000 万样本的 4.0%）因代理吸走克隆量而跌破 GitHub 每周 100 次克隆的防劫持门槛 [[35]](https://vulncheck.com/blog/go-repojacking)。
 
-沿着本书「结构、时序、成本、演进」四个维度，本篇拆解工具链的模块解析与供应链底层：结构维度剖析 `go.mod`、`mvs.Graph`、`dirhash` 清单与 `vendor/modules.txt`；时序维度追踪 `TryProxies` 降级、`sumdb` 瓦片验签与缓存脱同步攻防；成本维度量化 MVS $`O(V+E)`$ 遍历、剪枝拉取削减与包含证明字节数；演进维度贯通 Go 1.0 `GOPATH` 至 Go 1.26 后量子双签名（早期脉络参考《Go 语言底层原理剖析》 [[36]](https://golang.design/under-the-hood/)，机制与常量均回源至 Go 1.26.1 官方实现）。编译前端见 [GS-01](./01-compile-frontend.md)，`cgo`/`go:generate` 见 [GS-04](./04-directives-codegen.md)，诊断见 [GS-20](./20-runtime-metrics-trace.md)，测试与竞态见 [GS-22](./22-race-perf-testing.md)；依赖治理与发布流程归兄弟书 [SRE-Platform](https://zyaochen.github.io/sre-platform/)，本文只到「模块如何被解析与校验」。
+沿着本书「结构、时序、成本、演进」四个维度，本篇拆解工具链的模块解析与供应链底层：结构维度剖析 `go.mod`、`mvs.Graph`、`dirhash` 清单与 `vendor/modules.txt`；时序维度追踪 `TryProxies` 降级、`sumdb` 瓦片验签与缓存脱同步攻防；成本维度量化 MVS $`O(V+E)`$ 遍历、剪枝拉取削减与包含证明字节数；演进维度贯通 Go 1.0 `GOPATH` 至 Go 1.26 后量子双签名（早期脉络参考《Go 语言底层原理剖析》 [[36]](https://golang.design/under-the-hood/)，机制与常量均回源至 Go 1.26.1 官方实现）。编译前端见 [GS-01](./01-compile-frontend.md)，`cgo`/`go:generate` 见 [GS-04](./04-directives-codegen.md)，诊断见 [GS-20](./20-runtime-metrics-trace.md)，测试与竞态见 [GS-22](./22-race-perf-testing.md)；本文聚焦「模块如何被解析与校验」，不展开外围发布平台治理流程。
 
 ![Go 依赖四代演进：从 GOPATH 到 tool 指令](assets/21-go-modules-mvs/fig-01.svg)
 
@@ -359,15 +359,6 @@ require (
 - `cgo` 边界代价与 `go:generate` 代码生成机制：[GS-04｜编译前夜｜unsafe、cgo 与 go:generate 背后](./04-directives-codegen.md)
 - 生产环境 `runtime/metrics`、`pprof` 与 `go tool trace` 诊断：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 - Race Detector、`testing/synctest` 与模糊测试内部原理：[GS-22｜工具链与演进｜race detector、perf 与 testing 的内部](./22-race-perf-testing.md)
-
-兄弟书稿延伸阅读：
-- CI/CD 流水线缓存韧性与构建确定性治理：[SRE-Platform · CI/CD 流水线韧性](https://zyaochen.github.io/sre-platform/05-cicd-pipeline-resilience/)
-- 企业制品库、镜像缓存分层与私有分发架构：[SRE-Platform · 制品库与镜像分发](https://zyaochen.github.io/sre-platform/06-artifact-registry-image-distribution/)
-- 隐性依赖图谱治理与耦合爆炸半径控制：[SRE-Platform · 依赖映射与隐性耦合](https://zyaochen.github.io/sre-platform/18-dependency-mapping-hidden-couplings/)
-- 软件供应链安全、SLSA 分级与 Sigstore 签名体系：[SRE-Security · 供应链安全、SLSA 与 Sigstore](https://zyaochen.github.io/sre-security/16-supply-chain-slsa-sigstore/)
-- SDK 依赖膨胀与运行时配置热更新风险：[SRE-Runtime · 运行时配置重载与 SDK 膨胀](https://zyaochen.github.io/sre-runtime/18-runtime-config-reload-sdk-bloat/)
-
----
 
 ## 参考文献
 

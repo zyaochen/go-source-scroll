@@ -354,15 +354,6 @@ Go 1.24 将源自 Go 1.23 `unique` 包的并发哈希前缀树 `internal/sync.Ha
 - `runtime/metrics`、`pprof` 与 `go tool trace`：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 - Race Detector（TSan）捕获并发竞态：[GS-22｜工具链与演进｜race detector、perf 与 testing 的内部](./22-race-perf-testing.md)
 
-兄弟书稿延伸阅读：
-- 线上锁争用、伪共享与并发数据结构治理：[SRE-Runtime · 锁争用与伪共享](https://zyaochen.github.io/sre-runtime/07-lock-contention-false-sharing/)
-- 线上内存泄漏与高水位堆对象剖析：[SRE-Runtime · 线上内存泄漏与死锁剖析](https://zyaochen.github.io/sre-runtime/19-online-leak-deadlock-profiling/)
-- CPU 缓存行、SIMD 流水线与局部性原理：[SRE-System · CPU 缓存与硬件微架构](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- 生产 Go 协程泄漏与互斥锁饥饿实操：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- 生产持续剖析与热点定位体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
-
 ## 参考文献
 
 [1] Michael Pratt (The Go Blog). Faster Go maps with Swiss Tables (2025) [https://go.dev/blog/swisstable](https://go.dev/blog/swisstable)

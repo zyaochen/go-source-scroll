@@ -299,7 +299,7 @@ Go 1.14 把静默运行时变成高频 OS 信号源后，两个月内接连触�
 - [ ] **对照 GC STW 与异步非安全点**：盯 `/gc/pauses:seconds`（或 `GODEBUG=gctrace=1`）；若 `STW` 超 5.0 ms 而堆体量不大，结合 Trace 排查纯汇编、cgo 或长 `nosplit` 路径阻塞 `SIGURG` 安全点 [[12]](https://github.com/golang/go/blob/go1.26.1/src/runtime/preempt.go)。
 - [ ] **查 CPU Profile 中 `runtime.netpoll` / `EpollWait` 占比**：执行 `go tool pprof -top 'http://127.0.0.1:6060/debug/pprof/profile?seconds=30'`。若 `netpoll`/`EpollWait` 合计超 20.0%（Bluesky 峰值近 65%），核对 Go 版本与活跃 socket 规模 [[24]](https://jazco.dev/2024/01/10/golang-and-epoll/)[[25]](https://github.com/golang/go/issues/65064)。
 - [ ] **高核高扇出升级 Go 1.25+ 并按 128 槽评估拆进程**：Go ≤1.24 在 ≥32 核且活跃连接超 1,000 时，升级 Go 1.25+ 启用单 P `pollingNet` [[13]](https://github.com/golang/go/blob/go1.26.1/src/runtime/proc.go)[[25]](https://github.com/golang/go/issues/65064)；单进程单波并发就绪连接持续超 512（4 次以上 128 槽 `epoll_wait`）时按每实例 16–32 核拆多进程。
-- [ ] **采样 `epoll_wait` 真实唤醒频次与均批**：灰度机短跑 3 秒 `strace -f -e epoll_pwait,epoll_wait -c -p <pid>`（生产改用 eBPF，见 [SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)）。调用超 50,000 次/秒且均批不足 4 个事件时，排查多核碎片化或高频短定时器触发 `netpollBreak`（见 [GS-15](./15-timer-context.md)）。
+- [ ] **采样 `epoll_wait` 真实唤醒频次与均批**：灰度机短跑 3 秒 `strace -f -e epoll_pwait,epoll_wait -c -p <pid>`（生产环境改用 eBPF 采样）。调用超 50,000 次/秒且均批不足 4 个事件时，排查多核碎片化或高频短定时器触发 `netpollBreak`（见 [GS-15](./15-timer-context.md)）。
 - [ ] **用 `GODEBUG=schedtrace=1000` 检查 `sysmon` 是否遭 OS 饥饿**：采 30 秒 `SCHED` 行；若打印间隔偏离 1,000 ms（如拉长至 >1,200 ms），说明宿主机过载或容器 CFS 限流拖慢了无 P 的 `sysmon`，转查 `cpu.stat` 与 [GS-11](./11-gmp-scheduler.md)。
 - [ ] **排查 `retake` 导致的 OS 线程膨胀**：若 `threads` 超 `max(500, 10 * gomaxprocs)` 且 `pprof/goroutine?debug=1` 聚堆 `[syscall]`，排查是否误对 `net.Conn` 调 `File()` 退回阻塞 fd 脱离 `netpoller`，并给文件 I/O 与 cgo 加并发上限。
 - [ ] **审计 `os/signal.Notify` 避免误捕 `SIGURG`**：检索全部 `signal.Notify(` 调用，确认无参捕获全信号时不会把 `syscall.SIGURG` 当致命退出信号处置 [[21]](https://github.com/golang/go/issues/37942)[[23]](https://github.com/apptainer/singularity/issues/5231)。
@@ -320,16 +320,6 @@ Go 1.14 把静默运行时变成高频 OS 信号源后，两个月内接连触�
 - GC 写屏障、STW 演化与 `forcegcperiod` 案例：[GS-17｜内存与GC｜标记、写屏障与 STW 的演化](./17-gc-mark-barrier.md)
 - 连续栈 `stackguard0` 扩容、收缩与 `g0` 切换：[GS-19｜内存与GC｜栈的增长、收缩与复制](./19-stack-management.md)
 - `runtime/metrics`、`pprof` 与 `go tool trace` 实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
-
-兄弟书稿延伸阅读：
-- Linux 内核进程调度器与信号投递：[SRE-System · 进程调度器](https://zyaochen.github.io/sre-system/02-process-scheduler/)
-- Linux 系统调用、`epoll` 内核锁与 eBPF 追踪：[SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)
-- 线上 Go 服务调度与 GC 治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 事件循环、非阻塞 I/O 与协程运行时横评：[SRE-Runtime · 事件循环、异步与 GIL](https://zyaochen.github.io/sre-runtime/06-event-loop-async-gil/)
-- 容器 CPU 限流与尾延迟取证演练：[SRE-Debugging-Labs · PSI 与 CPU 限流幽灵](https://zyaochen.github.io/sre-debugging-labs/01-psi-cpu-throttling-ghost/)
-- 持续剖析与内核级 eBPF 观测体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
 
 ## 参考文献
 

@@ -454,15 +454,6 @@ Cockroach Labs 工程博客《How to Optimize Garbage Collection in Go》复盘�
 - GC 标记、Pacer 步调与 Mark Assist 征税算术：[GS-17｜内存与GC｜标记、写屏障与 STW 的演化](./17-gc-mark-barrier.md)
 - 连续栈增长、栈指针搬迁与并发收缩：[GS-19｜内存与GC｜栈的增长、收缩与复制](./19-stack-management.md)
 
-兄弟书稿延伸阅读：
-- 线上 Go 服务 GC、内存分配率与调度器的容量治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 序列化与编解码路径上的载荷放大与对象分配治理：[SRE-Runtime · 序列化与载荷放大](https://zyaochen.github.io/sre-runtime/11-serialization-payload-amplification/)
-- CPU L1d 缓存局部性、缓存行对齐与硬件成本基础：[SRE-System · CPU 与缓存硬件基础](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- 生产环境持续剖析与 `pprof` 内存分配采样体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-- 生产环境 Go 内存与并发故障排障实操演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-
----
-
 ## 参考文献
 
 [1] The Go Authors. Frequently Asked Questions (FAQ): Stack or Heap (2026) [https://go.dev/doc/faq](https://go.dev/doc/faq)

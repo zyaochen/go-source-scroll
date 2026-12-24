@@ -382,15 +382,6 @@ c := runtime.AddCleanup(f, func(fd int) { _ = syscall.Close(fd) }, f.fd)
 - `runtime/metrics`、`pprof` 与 `go tool trace`：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 - Race Detector 对开放编码 `defer` 的影响：[GS-22｜工具链与演进｜race detector、perf 与 testing 的内部](./22-race-perf-testing.md)
 
-兄弟书稿延伸阅读：
-- 线上 Go 服务优雅退出与崩溃隔离：[SRE-Runtime · 优雅退出与启动探针](https://zyaochen.github.io/sre-runtime/17-graceful-shutdown-startup-probes/)
-- 线上内存泄漏、句柄耗尽与死锁剖析：[SRE-Runtime · 线上内存泄漏与死锁剖析](https://zyaochen.github.io/sre-runtime/19-online-leak-deadlock-profiling/)
-- Linux 文件描述符上限与容器 OOM：[SRE-System · 虚拟内存与 OOM](https://zyaochen.github.io/sre-system/03-virtual-memory-oom/)
-- 生产 Go 协程泄漏与互斥锁饥饿演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- 生产持续剖析与热点定位体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
-
 ## 参考文献
 
 [1] Andrew Gerrand (The Go Blog). Defer, Panic, and Recover (2010) [https://go.dev/blog/defer-panic-and-recover](https://go.dev/blog/defer-panic-and-recover)
