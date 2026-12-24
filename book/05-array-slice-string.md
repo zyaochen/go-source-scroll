@@ -307,7 +307,7 @@ GC 视野里另一处放大是子切片/子串钉死大底板：Go GC 以整块�
 
 ### 4.2 `[]Record`、`[]*Record` 与 `[]string` 的 64 B 缓存行局部性剖析
 
-主流 x86-64 与 ARM 服务器 CPU 的 L1d 缓存行宽 64 B（Apple Silicon 为 128 B，硬件细节见 [SRE-System · CPU 缓存与硬件微架构](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)）。以无指针 32 B 结构体 `type Record struct { ID, Ts int64; Flags uint64; Val float64 }` 在 $`N = 1{,}000{,}000`$ 规模全量遍历为例，`calc/05.py` 给出三类布局的直接对照：
+主流 x86-64 与 ARM 服务器 CPU 的 L1d 缓存行宽 64 B（Apple Silicon 为 128 B）。以无指针 32 B 结构体 `type Record struct { ID, Ts int64; Flags uint64; Val float64 }` 在 $`N = 1{,}000{,}000`$ 规模全量遍历为例，`calc/05.py` 给出三类布局的直接对照：
 
 | 切片布局 | 总内存体积（相对基准） | 64 B 缓存行密度 | 遍历触及缓存行数（最坏倍率） | 堆对象数 / GC 指针数 | Span 分类 |
 |---|---|---|---|---|---|
@@ -398,15 +398,6 @@ go build -gcflags=all=-d=variablemakehash=n ./...
 - 连续栈增长、收缩与帧大小限制：[GS-19｜内存与GC｜栈的增长、收缩与复制](./19-stack-management.md)
 - `pprof`、`runtime/metrics` 与 `go tool trace` 实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 - Race Detector（TSan）与基准测试内部机制：[GS-22｜工具链与演进｜race detector、perf 与 testing 的内部](./22-race-perf-testing.md)
-
-兄弟书稿延伸阅读：
-- CPU 缓存行、硬件预取与局部性原理：[SRE-System · CPU 缓存与硬件微架构](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- 虚拟内存、RSS 核算与容器 OOM 机制：[SRE-System · 虚拟内存与 OOM](https://zyaochen.github.io/sre-system/03-virtual-memory-oom/)
-- Go 服务线上内存泄漏剖析与高水位排查：[SRE-Runtime · 线上内存泄漏与死锁剖析](https://zyaochen.github.io/sre-runtime/19-online-leak-deadlock-profiling/)
-- 序列化载荷放大与缓冲复用成本治理：[SRE-Runtime · 序列化与载荷放大](https://zyaochen.github.io/sre-runtime/11-serialization-payload-amplification/)
-- 持续剖析（Continuous Profiling）定位热分配路径：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
 
 ## 参考文献
 

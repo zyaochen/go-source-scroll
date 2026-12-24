@@ -322,7 +322,7 @@ $$
 \text{GoPhysical} \approx \text{Sys} - \text{HeapReleased}
 $$
 
-若操作系统报告的进程 RSS 显著大于 `Sys - HeapReleased`，常见差值来源包括 cgo / `mmap` 堆外内存、Linux 尚未回收的 `MADV_FREE` 懒归还页、内核透明大页（THP）合并导致的粗粒度回收滞后，或 Go 1.24 回归案例中「被误触页提前提交的虚拟保留区」（详见 [GS-20](./20-runtime-metrics-trace.md) 与 [SRE-System · 虚拟内存与 OOM](https://zyaochen.github.io/sre-system/03-virtual-memory-oom/)）。另需注意，`runtime.ReadMemStats` 会短暂触发 STW（Go 1.9 后通常低于 0.1 ms），线上高频采集首选无 STW 的 `runtime/metrics`（Go 1.16 引入） [[8]](https://go.dev/doc/go1.16)。
+若操作系统报告的进程 RSS 显著大于 `Sys - HeapReleased`，常见差值来源包括 cgo / `mmap` 堆外内存、Linux 尚未回收的 `MADV_FREE` 懒归还页、内核透明大页（THP）合并导致的粗粒度回收滞后，或 Go 1.24 回归案例中「被误触页提前提交的虚拟保留区」（详见 [GS-20](./20-runtime-metrics-trace.md)）。另需注意，`runtime.ReadMemStats` 会短暂触发 STW（Go 1.9 后通常低于 0.1 ms），线上高频采集首选无 STW 的 `runtime/metrics`（Go 1.16 引入） [[8]](https://go.dev/doc/go1.16)。
 
 ---
 
@@ -383,7 +383,7 @@ $$
 - [ ] **排查 `noscan` 与 `scan` 混放放大扫描与 header 开销**：检查高频大数组或缓存值结构体是否夹带了多余 `string`/`time.Time` 指针字段（`time.Time` 含 `*time.Location`）。把百万级常驻缓存改为纯值字节布局（如 Unix 纳秒整数 + 紧凑 `[]byte` 偏移）可转入 `noscan` span，免除 8 B `MallocHeader` 与 GC 指针遍历。
 - [ ] **定位高核数下 `mheap.lock` 或 `allocSpan` 锁争用**：采集 30 秒 CPU profile（`go tool pprof http://127.0.0.1:6060/debug/pprof/profile?seconds=30`）并查 `runtime.lock2` / `runtime.(*mheap).allocSpan` / `runtime.(*mheap).freeSpan` 占比。若超过 5% CPU，核查 Go 版本是否低于 Go 1.15、是否存在高频 >128 KiB（16 页）绕过 `pageCache` 的大对象创建销毁，改用对象池复用大缓冲。
 - [ ] **核对 `MemStats.BySize` 识别热点 size class 分布**：在压测或诊断接口输出 `BySize` 前 10 大 `Size * (Mallocs - Frees)` 档位。若单一档位占活堆 60% 以上且伴随高 `HeapInuse - HeapAlloc`，优先对该类对象实施分代/分时间片批量打包以消除随机淘汰钉死。
-- [ ] **排查 Linux 透明大页（THP）放大物理 RSS**：执行 `cat /sys/kernel/mm/transparent_hugepage/enabled` 与 `cat /sys/kernel/mm/transparent_hugepage/khugepaged/max_ptes_none`。若容器内小堆服务 RSS 莫名高出 `Sys - HeapReleased` 30%–50%，检查内核 THP 是否把稀疏空闲页合并成 2 MiB 大页导致 `MADV_DONTNEED` 回收粒度变粗（见 [SRE-System · 虚拟内存与 OOM](https://zyaochen.github.io/sre-system/03-virtual-memory-oom/)）。
+- [ ] **排查 Linux 透明大页（THP）放大物理 RSS**：执行 `cat /sys/kernel/mm/transparent_hugepage/enabled` 与 `cat /sys/kernel/mm/transparent_hugepage/khugepaged/max_ptes_none`。若容器内小堆服务 RSS 莫名高出 `Sys - HeapReleased` 30%–50%，检查内核 THP 是否把稀疏空闲页合并成 2 MiB 大页导致 `MADV_DONTNEED` 回收粒度变粗。
 - [ ] **评估是否开启 `GOEXPERIMENT=sizespecializedmalloc`（Go 1.26）**：对小对象分配占 CPU profile 超 10% 的极致吞吐服务，可在预发环境用 `GOEXPERIMENT=sizespecializedmalloc go build` 做 A/B 压测，同步监控二进制体积增幅与指令缓存（iCache）未命中率再决定是否上线 [[13]](https://github.com/golang/go/blob/master/src/runtime/malloc.go)。
 - [ ] **升级 Go 大版本前留存分配器五项基线**：升级至 Go 1.22+（8 B `MallocHeader` 改对齐与档位）或 Go 1.26（堆基址随机化）前，记录 `HeapAlloc`、`HeapInuse`、`HeapReleased`、进程 RSS 与 `alloc_objects/s` 五项稳态基线；若依赖汇编超过 8 B 堆对齐的遗留代码在 Go 1.22+ 出现异常，优先修复汇编对齐假设而非长期依赖旧版回退开关 [[9]](https://go.dev/doc/go1.22)[[10]](https://go.dev/doc/go1.26)。
 
@@ -398,15 +398,6 @@ $$
 - Go 1.26 默认启用的 Green Tea 按 span 扫描与弱指针：[GS-18｜内存与GC｜Green Tea、分代提案与 GC 的未来](./18-gc-greentea.md)
 - 连续栈的 `stackcache` 分配、增长与收缩：[GS-19｜内存与GC｜栈的增长、收缩与复制](./19-stack-management.md)
 - `runtime/metrics`、`pprof` 与 `go tool trace` 实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
-
-兄弟书稿延伸阅读：
-- TCMalloc、jemalloc、mimalloc 与堆外内存的横向工程权衡：[SRE-Runtime · 原生分配器与堆外内存](https://zyaochen.github.io/sre-runtime/04-native-allocators-offheap/)
-- Go 运行时内存与调度的生产容量建模：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- Linux 虚拟内存、缺页、`madvise`、THP 与 OOM Killer 机制：[SRE-System · 虚拟内存与 OOM](https://zyaochen.github.io/sre-system/03-virtual-memory-oom/)
-- 容器 cgroup v2 内存硬上限与 PSI 压力指标：[SRE-System · cgroups v2 与 PSI](https://zyaochen.github.io/sre-system/11-cgroups-v2-psi/)
-- Go 生产环境锁竞争与资源泄漏排障演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-
----
 
 ## 参考文献
 

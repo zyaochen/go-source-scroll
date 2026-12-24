@@ -336,15 +336,6 @@ C 编译器不生成 Go 序言也不提供精确指针图，因此每次 Go 调 
 - Green Tea GC 与分代回收取舍：[GS-18｜内存与GC｜Green Tea、分代提案与 GC 的未来](./18-gc-greentea.md)
 - `runtime/metrics`、`pprof` 与 `go tool trace` 实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 
-兄弟书稿延伸阅读：
-- 线上 Go 服务运行时 GC 与调度容量建模：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 线上内存与协程泄漏排障方法论：[SRE-Runtime · 线上泄漏与死锁剖析](https://zyaochen.github.io/sre-runtime/19-online-leak-deadlock-profiling/)
-- 生产环境 Go 协程泄漏与锁饥饿演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- Linux 虚拟内存、缺页按需分配与 OOM 机制：[SRE-System · 虚拟内存与 OOM](https://zyaochen.github.io/sre-system/03-virtual-memory-oom/)
-- 生产持续剖析与 CPU 火焰图观测：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
-
 ## 参考文献
 
 [1] Keith Randall. Contiguous stacks (2013) [https://docs.google.com/document/d/1wAaf1rYoM4S4gtnPh0zOlGzWtrZFQ5suE8qr2sD8uWQ/edit](https://docs.google.com/document/d/1wAaf1rYoM4S4gtnPh0zOlGzWtrZFQ5suE8qr2sD8uWQ/edit)

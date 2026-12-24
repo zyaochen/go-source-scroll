@@ -18,7 +18,7 @@
 - **Go 1.21–1.25 三连升级让 Execution Trace 从离线重工具变成常驻飞行记录器**：Go 1.21 借帧指针回溯把 CPU 开销从 10–20% 压到 1–2%（最高降 10×） [[6]](https://go.dev/doc/go1.21)[[15]](https://go.dev/blog/execution-traces-2024)；Go 1.22 Trace v2 以每 M 64 KiB 双缓冲（128 KiB/M）和每秒 1 次无全局 STW 的 `traceAdvance` 切出自包含分代流 [[7]](https://go.dev/doc/go1.22)[[23]](https://github.com/golang/go/blob/master/src/runtime/trace.go)；Go 1.25 `trace.FlightRecorder` 默认以 10 s / 10 MiB 内存环滚动留存（`MaxBytes` 优先于 `MinAge`），异常瞬间 `WriteTo` 导出完整现场 [[8]](https://go.dev/doc/go1.25)[[16]](https://go.dev/blog/flight-recorder)[[24]](https://github.com/golang/go/blob/master/src/runtime/trace/flightrecorder.go)。
 - **区分 GC STW、非 GC STW、Mark Assist 与 Sched Latency 是线上排障的分水岭**：在 30 秒追踪算例中，32 次 STW 总时长仅 6.24 ms（占墙钟 0.021%），同一时间窗内 48.0 ms 的请求 P99 却有 50.6% 耗在 Mark Assist（24.3 ms）、38.5% 耗在 `_Grunnable` 调度排队（18.5 ms），STW 最大单次仅占 2.5%（1.2 ms）。
 
-沿着本书「结构、时序、成本、演进」四个维度，本篇落在工具链与运行时观测层：结构维度解剖 `consistentHeapStats`、`timeHistogram`、`memRecord` 三轮环形槽与 `traceBuf[gen%2]` 双缓冲；时序维度追踪 `GoUnblock` → `Sched Latency` → `GoStart` → `Mark Assist` → `STW` 在同一时间轴上的交错；成本维度量化泊松还原倍率、百万协程采栈停顿、30 秒追踪 STW 分布与飞行记录器内存预算；演进维度把 Go 1.0 到 Go 1.26 的指标、剖析与追踪换代串成连续因果链。两本公开源码解读书 [[31]](https://draven.co/golang/)[[32]](https://golang.design/under-the-hood/) 作为最厚地图，所有常量与源码均对照 Go 1.26 一手复核。分布式观测体系见兄弟书 [SRE-Observability](https://zyaochen.github.io/sre-observability/)，本篇只谈 Go 原生工具链。
+沿着本书「结构、时序、成本、演进」四个维度，本篇落在工具链与运行时观测层：结构维度解剖 `consistentHeapStats`、`timeHistogram`、`memRecord` 三轮环形槽与 `traceBuf[gen%2]` 双缓冲；时序维度追踪 `GoUnblock` → `Sched Latency` → `GoStart` → `Mark Assist` → `STW` 在同一时间轴上的交错；成本维度量化泊松还原倍率、百万协程采栈停顿、30 秒追踪 STW 分布与飞行记录器内存预算；演进维度把 Go 1.0 到 Go 1.26 的指标、剖析与追踪换代串成连续因果链。两本公开源码解读书 [[31]](https://draven.co/golang/)[[32]](https://golang.design/under-the-hood/) 作为最厚地图，所有常量与源码均对照 Go 1.26 一手复核。本篇聚焦 Go 原生工具链与进程内观测机制，不展开外围分布式观测平台。
 
 ![Go 观测演进：零 STW 指标与常驻飞行记录器](assets/20-runtime-metrics-trace/fig-01.svg)
 
@@ -350,7 +350,7 @@ Go 官方诊断指南把 `runtime/metrics`、`pprof` 与 `runtime/trace` 明确�
 2. **统计采样层（`pprof`）**：低频或按需采集（CPU 100 Hz、Heap 512 KiB、Mutex 1.0%），负责把某一类资源消耗精确归因到源码函数与调用链。
 3. **因果时序层（`go tool trace` + `FlightRecorder`）**：1–2% CPU 开销与 10 MiB 级内存环，负责在热点平缓或偶发毛刺场景下还原跨协程、跨 P、跨 GC 阶段的微秒级因果链。
 
-这里也划清了本书与兄弟书的边界：用 `runtime/metrics`、`go tool pprof`、`go tool trace` 读清进程内发生的一切之后，若要搭全集群持续剖析平台与直方图分位聚合数学，转读 [SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/) 与 [SRE-Observability · 遥测数学与直方图](https://zyaochen.github.io/sre-observability/01-telemetry-math-histograms/)；若追踪里发现空白断档来自内核 CFS 限流、页缓存写回或网卡软中断，则跨出 Go 运行时转读 [SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)。
+这里也划清了 Go 工具链自身的观测边界：用 `runtime/metrics`、`go tool pprof`、`go tool trace` 读清进程内发生的一切之后，若追踪里出现大段空白断档，则需跨出 Go 运行时，结合 Linux `perf`、eBPF 与 cgroup/CFS 指标继续向内核层下探。
 
 ![三层观测拓扑：从零停顿指标下钻到微秒追踪](assets/20-runtime-metrics-trace/fig-08.svg)
 
@@ -433,16 +433,6 @@ Go 官方诊断指南把 `runtime/metrics`、`pprof` 与 `runtime/trace` 明确�
 - 调度队列、CFS 限流与 10,000 线程硬上限：[GS-11｜调度同步｜GMP：goroutine 是怎么被安排上的](./11-gmp-scheduler.md)
 - 三色标记、Pacer 与 Mark Assist 算术详解：[GS-17｜内存与GC｜标记、写屏障与 STW 的演化](./17-gc-mark-barrier.md)
 - 竞态检测器、覆盖率改写与 `testing/synctest`：[GS-22｜工具链与演进｜race detector、perf 与 testing 的内部](./22-race-perf-testing.md)
-
-兄弟书稿延伸阅读：
-- 生产级持续剖析平台架构与 eBPF 零侵入采样：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-- 直方图分桶误差、HDR 聚合与 P99 估算数学：[SRE-Observability · 遥测数学与直方图](https://zyaochen.github.io/sre-observability/01-telemetry-math-histograms/)
-- Go 运行时 GC 与调度器的线上容量与 SLO 治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 线上内存泄漏与死锁剖析的端到端工程流程：[SRE-Runtime · 线上泄漏与死锁剖析](https://zyaochen.github.io/sre-runtime/19-online-leak-deadlock-profiling/)
-- Go 协程泄漏与互斥锁饥饿的实操取证演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- 超出 Go 运行时的内核态系统调用、锁与 eBPF 追踪：[SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)
-
----
 
 ## 参考文献
 

@@ -18,7 +18,7 @@
 - **Go 1.18 原生 Fuzz 以 8 位边计数、18 种字节变异器与 100 MiB 共享内存构成崩溃隔离闭环**：编译期 `-d=libfuzzer` 插入 8 位控制流边计数器，经 `pow2Table` 归并为 8 档幂次位图供按位求差；协调器拉起 `GOMAXPROCS` 个 `-test.fuzzworker` 子进程，每 Worker 映射 100 MiB 共享内存，进程崩溃也能回收样本并最小化写入 `testdata/fuzz` [[8]](https://go.dev/doc/go1.18)[[19]](https://go.dev/security/fuzz/)[[30]](https://github.com/golang/go/blob/master/src/internal/fuzz/mutator.go)。
 - **`testing/synctest` 用运行时泡泡与持久阻塞计数器把真实等待压缩成亚毫秒确定性执行**：Go 1.24 实验、Go 1.25 转正的 `testing/synctest` 在 `runtime/synctest.go` 维护 `synctestBubble`（虚拟时钟起点 `2000-01-01 00:00:00 UTC`） [[11]](https://go.dev/doc/go1.24)[[12]](https://go.dev/doc/go1.25)[[31]](https://github.com/golang/go/blob/master/src/runtime/synctest.go)。全员进入持久阻塞（`running == 0 && active == 0`）时，运行时直接唤醒 `synctest.Wait` 或把虚拟时钟瞬间推至下个定时器，30.5 s KeepAlive 测试实耗压到约 0.8 ms（快 38,125×） [[21]](https://go.dev/blog/testing-time)。
 
-沿着本书「结构、时序、成本、演进」四个维度，作为《Go 源码长卷》工具链与演进篇收官章，本篇承接两本公开源码解读书（持续更新至 Go 1.26 的《Go 语言底层原理剖析》 [[32]](https://golang.design/under-the-hood/) 与 2020 年 Go 1.14 停更的《Go 语言设计与实现》 [[33]](https://draven.co/golang/)）的测试与运行时脉络，在 Go 1.26 基线上完成一手核验：结构维度剖析 TSan 影子槽、AST 覆盖计数器、Fuzz 共享内存与 `synctestBubble`；时序维度追踪向量时钟传播、`predictN` 爬坡与泡泡时钟跳跃；成本维度量化四类工具的时间与内存算术；演进维度串起 Go 1.1 到 Go 1.26 的替换史。线上剖析与 trace 见 [GS-20](./20-runtime-metrics-trace.md)，模块供应链见 [GS-21](./21-go-modules-mvs.md)，Linux `perf` 与 eBPF 系统层下探见 [SRE-System](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)。
+沿着本书「结构、时序、成本、演进」四个维度，作为《Go 源码长卷》工具链与演进篇收官章，本篇承接两本公开源码解读书（持续更新至 Go 1.26 的《Go 语言底层原理剖析》 [[32]](https://golang.design/under-the-hood/) 与 2020 年 Go 1.14 停更的《Go 语言设计与实现》 [[33]](https://draven.co/golang/)）的测试与运行时脉络，在 Go 1.26 基线上完成一手核验：结构维度剖析 TSan 影子槽、AST 覆盖计数器、Fuzz 共享内存与 `synctestBubble`；时序维度追踪向量时钟传播、`predictN` 爬坡与泡泡时钟跳跃；成本维度量化四类工具的时间与内存算术；演进维度串起 Go 1.1 到 Go 1.26 的替换史。线上剖析与 trace 见 [GS-20](./20-runtime-metrics-trace.md)，模块供应链见 [GS-21](./21-go-modules-mvs.md)。
 
 ![Go 测试与检测工具链从 TSan v2 演进到泡泡时钟](assets/22-race-perf-testing/fig-01.svg)
 
@@ -204,7 +204,7 @@ perf record -F 999 -e cycles,cache-misses -g -- ./bench.test -test.bench=Benchma
 perf report --stdio --no-children
 ```
 
-Go 工具链负责维护帧链与符号表；PMU 硬件计数器、内核锁争用与 eBPF 剖析详见 [SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/) 与 [SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)，Go 内置剖析详见 [GS-20](./20-runtime-metrics-trace.md)。
+Go 工具链负责维护帧链与符号表，供 Linux `perf` 与 eBPF 跨界采样；Go 内置剖析与追踪工具详见 [GS-20](./20-runtime-metrics-trace.md)。
 
 ---
 
@@ -395,7 +395,7 @@ Go 1.19 之前，高并发网络服务与标准库自身在跑 `go test -race` �
 - [ ] **采集黑盒集成测试覆盖率并用 `covdata` 合并对账**：`go build -cover -o app.cov ./cmd/app`，设 `GOCOVERDIR=./covdata` 并在 `SIGTERM` 优雅退出后运行 `go tool covdata percent -i=./covdata` 与 `textfmt`；若缺 `covcounters.*`，检查是否被 `SIGKILL` 强杀导致未落盘。
 - [ ] **核查微基准死代码消除与重复 setup**：若复杂函数报小于 1.0 ns/op 或 `BenchmarkXxx` 含重初始化且仍用 `b.N`，统一改写为 Go 1.26 `for b.Loop() { ... }`，确保工具链为 Go 1.26+ 以避开 Go 1.24/1.25 循环体禁内联回归 [[13]](https://go.dev/doc/go1.26)。
 - [ ] **用 `benchstat` 替代肉眼比对单次 `ns/op`**：优化前后各跑 `go test -bench=BenchmarkTarget -benchmem -count=10 -run='^$'` 输出 `old.txt`/`new.txt`，执行 `benchstat old.txt new.txt`；输出 `~` 或 `p > 0.05` 视为统计不显著，核查降频或加大 `-benchtime=2s` 重测 [[17]](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat)。
-- [ ] **微基准热点超出 `pprof` 视野时下探 Linux `perf`**：`go test -c -o bench.test ./pkg && perf stat -e cycles,instructions,cache-misses,branch-misses -- ./bench.test -test.bench=BenchmarkTarget -test.run='^$'`；IPC 低于 1.0 或 cache-miss 异常高时用 `perf record -g` 借默认帧指针定位热点（微架构排查见 [SRE-System](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)）。
+- [ ] **微基准热点超出 `pprof` 视野时下探 Linux `perf`**：`go test -c -o bench.test ./pkg && perf stat -e cycles,instructions,cache-misses,branch-misses -- ./bench.test -test.bench=BenchmarkTarget -test.run='^$'`；IPC 低于 1.0 或 cache-miss 异常高时用 `perf record -g` 借默认帧指针定位热点。
 - [ ] **为解析外部输入的包建立 60 s Fuzz 基线与语料回归**：写 `FuzzDecode(f *testing.F)` 并用 `f.Add` 喂入 3–5 组种子，跑 `go test -fuzz=FuzzDecode -fuzztime=60s`；触发崩溃后将最小化样本 `testdata/fuzz/FuzzDecode/` 提交入库，令普通 `go test ./...` 永久回归。
 - [ ] **控制 Fuzz 运行期共享内存与缓存磁盘**：每 Worker 映射 100 MiB 共享内存，2 GiB 内存容器跑 Fuzz 显式传 `-parallel=2`；CI 定期清理 `$GOCACHE/fuzz`，必要时用 `-fuzzminimizetime=30s` 限制最小化耗时。
 - [ ] **将含 `time.Sleep` 的脆弱并发单测迁入 `testing/synctest`**：Go 1.25+ 用 `synctest.Test` 与 `synctest.Wait()` 替代 `time.Sleep`，把环回 TCP 换为 `net.Pipe()` 或内存假网络；遇死锁 panic 时逐一排查未退出子协程或外部 I/O 阻塞 [[21]](https://go.dev/blog/testing-time)。
@@ -411,15 +411,6 @@ Go 1.19 之前，高并发网络服务与标准库自身在跑 `go test -race` �
 - 定时器堆演化与 `context` 取消传播：[GS-15｜调度同步｜timer、context 与取消传播](./15-timer-context.md)
 - `runtime/metrics`、`pprof` 与 `go tool trace` 线上观测：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 - Go Modules、MVS 选型与供应链安全：[GS-21｜工具链与演进｜go modules、MVS 与供应链演进](./21-go-modules-mvs.md)
-
-兄弟书稿延伸阅读：
-- Linux 系统调用、内核锁争用与 eBPF / `perf` 剖析：[SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)
-- CPU 缓存层级、伪共享与微架构硬件事件：[SRE-System · CPU 缓存与硬件基础](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- 生产持续剖析与低开销 eBPF 采样体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-- 线上协程泄漏与锁饥饿的实战排障演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- 运行时锁争用、伪共享与线上泄漏剖析方法：[SRE-Runtime · 线上泄漏与死锁剖析](https://zyaochen.github.io/sre-runtime/19-online-leak-deadlock-profiling/)
-
----
 
 ## 参考文献
 

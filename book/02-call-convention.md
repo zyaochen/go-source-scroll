@@ -406,15 +406,6 @@ Go 1.26 下手写汇编收益窗口已显著收窄：`ABIInternal` + 内联已�
 - `stackPreempt` 协作抢占与 Go 1.14 `SIGURG` 信号异步抢占机制：[GS-12｜调度同步｜抢占、sysmon 与 netpoller](./12-preemption-sysmon.md)
 - `morestack` 连续栈翻倍复制、指针修正与并发缩栈机制：[GS-19｜内存与GC｜栈的增长、收缩与复制](./19-stack-management.md)
 
-兄弟书稿延伸阅读：
-- CPU 寄存器、流水线与 L1 缓存硬件基础：[SRE-System · CPU 与缓存硬件基础](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- Linux 系统调用、eBPF uprobe 与内核栈切换底层机制：[SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)
-- 线上 Go 服务运行时 GC 与调度器治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 生产环境持续剖析、帧指针回溯与 eBPF 采样体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-- Go 生产运行时故障与堆栈排障实操演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-
----
-
 ## 参考文献
 
 [1] Rob Pike. A Manual for the Plan 9 Assembler (1995) [https://9p.io/sys/doc/asm.html](https://9p.io/sys/doc/asm.html)

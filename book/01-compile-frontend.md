@@ -375,14 +375,6 @@ Go 历史上两次全局编译耗时退坡均源于前端架构大改，官方�
 - SSA `writebarrier` pass 所对应的混合写屏障与 GC 标记原理：[GS-17｜内存与GC｜标记、写屏障与 STW 的演化](./17-gc-mark-barrier.md)
 - 生产采集 `pprof` CPU 剖面（PGO 输入源）与 `go tool trace` 实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 
-兄弟书稿延伸阅读：
-- CPU L1i/L1d 缓存、分支预测与硬件微架构成本模型：[SRE-System · CPU 与缓存硬件基础](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- 线上 Go 服务运行时 GC、调度与容量治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 生产环境持续剖析与 `pprof`/eBPF 采样体系（PGO 闭环上游）：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-- Go 生产性能与运行时故障实操演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-
----
-
 ## 参考文献
 
 [1] Russ Cox. Go 1.5 Bootstrap Plan (2015) [https://docs.google.com/document/d/1OaatvGhEAq7VseQ9kkavxKNAfepWy2yhPUBs96FGV28/edit](https://docs.google.com/document/d/1OaatvGhEAq7VseQ9kkavxKNAfepWy2yhPUBs96FGV28/edit)

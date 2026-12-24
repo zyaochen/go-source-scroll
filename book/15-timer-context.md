@@ -368,15 +368,6 @@ go func() {
 - `runtime/metrics`、`pprof` 与 `go tool trace` 实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 - Go 1.25 `testing/synctest` 虚拟时钟泡泡与 `-race` 检测原理：[GS-22｜工具链与演进｜race detector、perf 与 testing 的内部](./22-race-perf-testing.md)
 
-兄弟书稿延伸阅读：
-- 生产 Go 协程泄漏与互斥锁饥饿现场排障演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- CPU 缓存行对齐、L1/L2 局部性与核间一致性硬件基础：[SRE-System · CPU 与缓存硬件基础](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- Linux 系统调用、`epoll`/`futex` 阻塞唤醒与 eBPF 观测：[SRE-System · 系统调用、锁与 eBPF](https://zyaochen.github.io/sre-system/05-syscall-lock-ebpf/)
-- 线上 Go 服务调度器、GC 与内存容量治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 生产持续剖析火焰图与线上回归归因体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
-
 ## 参考文献
 
 [1] The Go Authors. Go 1.26.1 Runtime Source: src/runtime/time.go (2026) [https://github.com/golang/go/blob/go1.26.1/src/runtime/time.go](https://github.com/golang/go/blob/go1.26.1/src/runtime/time.go)

@@ -345,7 +345,7 @@ STW 降到亚毫秒后，两起公开案例揭示了 Mark Assist 如何接棒成
 
 值班面对 Go 服务延迟毛刺、CPU 抬升或容器 Exit Code 137 OOM 时，按以下 12 项依次排查：
 
-- [ ] **抓 `gctrace` 拆分 STW 与并发标记耗时**：临时注入 `GODEBUG=gctrace=1` 采 30–60 秒 stderr，核对 `clock` 三段（`STW1+并发标记+STW2`）。若 STW1 或 STW2 超 1.0 ms，先查 Go 版本是否早于 Go 1.14、是否遭容器 CPU CFS 限流（见 [SRE-System](https://zyaochen.github.io/sre-system/11-cgroups-v2-psi/)）或存在阻塞安全点的 cgo；若两段 STW 均低于 0.2 ms 而延迟超 20 ms，转向 Mark Assist。
+- [ ] **抓 `gctrace` 拆分 STW 与并发标记耗时**：临时注入 `GODEBUG=gctrace=1` 采 30–60 秒 stderr，核对 `clock` 三段（`STW1+并发标记+STW2`）。若 STW1 或 STW2 超 1.0 ms，先查 Go 版本是否早于 Go 1.14、是否遭容器 CPU CFS 限流或存在阻塞安全点的 cgo；若两段 STW 均低于 0.2 ms 而延迟超 20 ms，转向 Mark Assist。
 - [ ] **查 `runtime/metrics` 的 Mark Assist CPU 占比**：计算 `/cpu/classes/gc/mark/assist:cpu-seconds` 与 `/cpu/classes/user:cpu-seconds` 的增量比值。持续超过 5.0% 说明跑道不足或分配突刺过猛，优先削减热路径分配或放宽堆目标。
 - [ ] **采 5 秒 Execution Trace 量化单请求 Assist 阻塞**：执行 `curl -s 'http://127.0.0.1:6060/debug/pprof/trace?seconds=5' -o trace.out && go tool trace trace.out`，检索 `GC (mark assist)` 与 `assistQueue` 等待条。单次阻塞占业务 P99 预算超 20% 时，评估升至 Go 1.21+ 或降低高并发连接下的临时分配。
 - [ ] **压测环境开 `gcpacertrace=1` 检查 `assist ratio` 跳升**：运行 `GODEBUG=gcpacertrace=1` 观察 `pacer: assist ratio=...` 行。若周期中后段 `assistWorkPerByte` 超过 4.0 且 `heapLive` 反复超冲 `heapGoal`，通过 `sync.Pool`（见 [GS-14](./14-sync-primitives.md)）复用缓冲区或调高 `GOGC`。
@@ -368,14 +368,6 @@ STW 降到亚毫秒后，两起公开案例揭示了 Mark Assist 如何接棒成
 - 连续栈增长、并发收缩与栈扫描：[GS-19｜内存与GC｜栈的增长、收缩与复制](./19-stack-management.md)
 - `runtime/metrics`、`pprof` 与 `go tool trace` 实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 - 协作式安全点到 Go 1.14 信号异步抢占：[GS-12｜调度同步｜抢占、sysmon 与 netpoller](./12-preemption-sysmon.md)
-
-兄弟书稿延伸阅读：
-- 线上 Go 服务 GC 与调度器的容量建模与 SLO 治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 生产环境 goroutine 泄漏与锁饥饿排障演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- Linux cgroup v2 内存硬上限、CFS 限流与 PSI 指标：[SRE-System · cgroups v2 与 PSI](https://zyaochen.github.io/sre-system/11-cgroups-v2-psi/)
-- 生产持续剖析与运行时性能观测体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
 
 ## 参考文献
 

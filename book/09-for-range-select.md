@@ -395,15 +395,6 @@ func authzModelMapToPB(m map[string]authzModel) (*sapb.Authorizations, error) {
 - Go 1.23 同步 `timer` 通道（`maybeRunChan`）与 `context` 取消传播：[GS-15｜调度同步｜timer、context 与取消传播](./15-timer-context.md)
 - 堆分配器 `mspan`、尺寸特化 `malloc` 与 `runtime.newobject`：[GS-16｜内存与GC｜分配器：mspan、mcache、mcentral、mheap](./16-memory-allocator.md)
 
-兄弟书稿延伸阅读：
-- CPU 缓存行与大结构体拷贝的硬件带宽代价：[SRE-System · CPU 与缓存硬件基础](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- 线上 Go 运行时 GC、调度与分配器治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- 锁争用与多核伪共享（对照多路 `select` 共享通道）：[SRE-Runtime · 锁争用与伪共享](https://zyaochen.github.io/sre-runtime/07-lock-contention-false-sharing/)
-- 生产持续剖析 `pprof` 与热点闭环：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-- Go 协程泄漏与阻塞故障实操演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-
----
-
 ## 参考文献
 
 [1] The Go Authors. The Go Programming Language Specification: For statements with range clause, Select statements, Making slices/maps/channels, Allocation (2026) [https://go.dev/ref/spec](https://go.dev/ref/spec)

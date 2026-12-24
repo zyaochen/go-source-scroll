@@ -342,7 +342,7 @@ Feb 16 00:30:46 derptrackd2 derptrackd[771925]: XXX did unique cleanup loop: ite
 - [ ] **排查 `runtime.AddCleanup` 注册期 panic 与微小对象粘连**：升级 Go 1.26 后跑全量 `-race` 测试，重点捕获 `ptr is within arg` 与 `cleanup function closes over ptr` panic；代码评审确认 `arg` 未间接持有 `ptr`，且避免对小于等于 16 B 的无指针类型挂弱指针或清理器（tiny allocator 合并可能导致永不归 `nil`） [[16]](https://github.com/golang/go/blob/master/src/weak/pointer.go)[[17]](https://github.com/golang/go/blob/master/src/runtime/mcleanup.go)。
 - [ ] **清点并迁移遗留 `runtime.SetFinalizer` 调用**：在代码仓执行 `grep -rn 'SetFinalizer' .`，凡仅需释放句柄、删缓存键或清理堆外资源的逻辑优先迁至 `runtime.AddCleanup`；凡对象含双向引用环或关联 `time.Timer` 回调闭包，禁止挂 `SetFinalizer` [[12]](https://go.dev/blog/cleanups-and-weak)。
 - [ ] **阻断生产构建链残留 `GOEXPERIMENT=arenas`**：扫描 CI 脚本与 Dockerfile 中的 `GOEXPERIMENT` 配置；发现生产仍依赖 `arenas` 时立即规划迁往 `sync.Pool` 或预分配对象池，消除上游移除实验包与释放后崩溃隐患 [[19]](https://github.com/golang/go/issues/51317)。
-- [ ] **核验 Go 1.25+ 容器感知 `GOMAXPROCS` 未被旧脚本覆写**：比对 `/sched/gomaxprocs:threads` 与容器 `/sys/fs/cgroup/cpu.max` 计算值 `max(2, ceil(quota/period))` [[23]](https://github.com/golang/go/issues/73193)。若启动脚本静态写死 `GOMAXPROCS` 或挂老版 `automaxprocs` 导致偏差超过 1 核，移除冗余覆写以恢复 `sysmon` 每秒动态刷新与 `gcCPULimiter.resetCapacity` 联动（CFS 限流见 [SRE-System](https://zyaochen.github.io/sre-system/11-cgroups-v2-psi/)）。
+- [ ] **核验 Go 1.25+ 容器感知 `GOMAXPROCS` 未被旧脚本覆写**：比对 `/sched/gomaxprocs:threads` 与容器 `/sys/fs/cgroup/cpu.max` 计算值 `max(2, ceil(quota/period))` [[23]](https://github.com/golang/go/issues/73193)。若启动脚本静态写死 `GOMAXPROCS` 或挂老版 `automaxprocs` 导致偏差超过 1 核，移除冗余覆写以恢复 `sysmon` 每秒动态刷新与 `gcCPULimiter.resetCapacity` 联动。
 - [ ] **监控容器缩核后 50% GC CPU 漏桶触发状态**：在线调低容器 CPU limits 后 60 秒内，对比 `/gc/limiter/last-enabled:gc-cycle` 与 `/gc/cycles/total:gc-cycles`；差值小于 5 表明漏桶随新 `nprocs` 收窄后已触顶，立刻放宽 `GOMEMLIMIT` 裕量或限流入口并发 [[24]](https://github.com/golang/go/blob/master/src/runtime/mgclimit.go)。
 - [ ] **按 GC CPU 占比决定是否重构数据结构减扫描**：用 `go tool pprof -top` 核算 `runtime.gcBgMarkWorker` + `gcAssistAlloc` 占整机 CPU 比例。低于 5.0% 无需专项折腾；高于 15.0% 且 `inuse_objects` 集中在百万级含指针小结构体时，优先做无指针拆表（落入 `noscan` Span）与逃逸优化（`go build -gcflags='-m'`，见 [GS-03](./03-escape-analysis.md)）。
 - [ ] **建立跨 Go 1.24 → 1.25 → 1.26 升级五项对账基线**：升级前留存 24 小时同峰谷窗口的 `/cpu/classes/gc/total:cpu-seconds`、`/cpu/classes/gc/mark/assist:cpu-seconds`、`/gc/cycles/total:gc-cycles`、`/memory/classes/heap/objects:bytes` 与业务 P99/P999；任一项劣化超 10.0% 即暂停放量并用 `pprof -diff_base` 定点归因。
@@ -358,15 +358,6 @@ Feb 16 00:30:46 derptrackd2 derptrackd[771925]: XXX did unique cleanup loop: ite
 - `runtime/metrics`、`pprof` 与 `go tool trace` 实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 - 编译器逃逸分析如何替 GC 提前收割短命对象：[GS-03｜编译前夜｜逃逸分析：为什么有的变量不上堆](./03-escape-analysis.md)
 - 容器 CPU 配额与 `GOMAXPROCS` 调度器行为：[GS-11｜调度同步｜GMP：goroutine 是怎么被安排上的](./11-gmp-scheduler.md)
-
-兄弟书稿延伸阅读：
-- 线上 Go 服务 GC 与调度器的容量建模与 SLO 治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- CPU 缓存行、硬件预取、TLB 与内存带宽瓶颈原理：[SRE-System · CPU 缓存与硬件架构](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- Linux cgroup v2 CPU 限额、CFS 限流与内存硬上限：[SRE-System · cgroups v2 与 PSI](https://zyaochen.github.io/sre-system/11-cgroups-v2-psi/)
-- 生产环境 Go 协程泄漏与锁饥饿排障演练：[SRE-Debugging-Labs · Go 协程泄漏与互斥锁饥饿](https://zyaochen.github.io/sre-debugging-labs/08-go-goroutine-leak-mutex-starve/)
-- 持续剖析火焰图与线上回归归因体系：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
 
 ## 参考文献
 

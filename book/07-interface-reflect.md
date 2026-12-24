@@ -433,14 +433,6 @@ Go 1.18 落地的类型参数提案（Proposal #43651）复用了接口语法作
 - `noscan` span 分配与堆内存分层：[GS-16｜内存与GC｜分配器：mspan、mcache、mcentral、mheap](./16-memory-allocator.md)
 - `pprof`、`runtime/metrics` 与 `go tool trace` 观测实操：[GS-20｜工具链与演进｜runtime/metrics、pprof、go tool trace](./20-runtime-metrics-trace.md)
 
-兄弟书稿延伸阅读：
-- 线上序列化载荷放大与编解码 CPU/内存治理：[SRE-Runtime · 序列化与载荷放大](https://zyaochen.github.io/sre-runtime/11-serialization-payload-amplification/)
-- Go 运行时 GC、调度与内存分配治理：[SRE-Runtime · Go 运行时 GC 与调度器](https://zyaochen.github.io/sre-runtime/02-go-runtime-gc-scheduler/)
-- CPU 缓存行、分支预测与间接跳转微架构成本：[SRE-System · CPU 缓存与硬件微架构](https://zyaochen.github.io/sre-system/01-cpu-cache-hw/)
-- 生产环境持续剖析（Continuous Profiling）与热点定位：[SRE-Observability · 持续剖析与 eBPF](https://zyaochen.github.io/sre-observability/14-continuous-profiling-ebpf/)
-
----
-
 ## 参考文献
 
 [1] Russ Cox (research!rsc). Go Data Structures: Interfaces (2009) [https://research.swtch.com/interfaces](https://research.swtch.com/interfaces)
