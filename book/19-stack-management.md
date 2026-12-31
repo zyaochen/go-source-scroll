@@ -122,7 +122,7 @@ TEXT runtime·morestack(SB),NOSPLIT|NOFRAME,$0-0
 
 1. **异常与抢占分流**：`stackguard0 == stackFork` 或 `curg.throwsplit` 直接 `throw`；原子读出 `stackguard0 == stackPreempt` 时先检 `canPreemptM(m)`（持锁或分配中仅恢复 `stackguard0` 并 `gogo` 放行），允许抢占则先处理挂起的 `gp.preemptShrink` 补缩，再走 `preemptPark` 或 `gopreempt_m`。
 2. **翻倍尺寸计算与大帧跳足**：确认栈不足后以 `newsize = oldsize * 2` 起步，并按 `funcMaxSPDelta(f)` 在循环 `for newsize - used < max + stackGuard { newsize *= 2 }` 中一次跳足大帧需求；`stackForceMove` 调试模式则保持 `newsize = oldsize` 原尺寸搬迁以暴露悬垂指针。
-3. **1 GB 上限与 512 MiB 有效天花板**：`runtime/proc.go` 启动时将 `maxstacksize` 设为十进制 1,000,000,000 B（64 位 1 GB；32 位 250,000,000 B） [[20]](https://github.com/golang/go/blob/master/src/runtime/proc.go)。因栈分配器只接受 2 的幂，64 位最大合法栈为 512 MiB（536,870,912 B；32 位为 128 MiB）；撑满后再翻倍到 1 GiB（1,073,741,824 B）即越过 1,000,000,000 B，打印 `runtime: goroutine stack exceeds 1000000000-byte limit` 并以 `throw("stack overflow")` 终止进程（复算见 `calc/19.py`）。
+3. **1 GB 上限与 512 MiB 有效上限**：`runtime/proc.go` 启动时将 `maxstacksize` 设为十进制 1,000,000,000 B（64 位 1 GB；32 位 250,000,000 B） [[20]](https://github.com/golang/go/blob/master/src/runtime/proc.go)。因栈分配器只接受 2 的幂，64 位最大合法栈为 512 MiB（536,870,912 B；32 位为 128 MiB）；撑满后再翻倍到 1 GiB（1,073,741,824 B）即越过 1,000,000,000 B，打印 `runtime: goroutine stack exceeds 1000000000-byte limit` 并以 `throw("stack overflow")` 终止进程（复算见 `calc/19.py`）。
 4. **原子切态互斥 GC**：经 `casgstatus(gp, _Grunning, _Gcopystack)` 锁定状态，执行 `copystack(gp, newsize)` 后切回 `_Grunning`，最后 `gogo(&gp.sched)` 重新落回原函数入口穿过序言。
 
 ![morestack 切 g0 拷贝并重定位全栈指针](assets/19-stack-management/fig-04.svg)

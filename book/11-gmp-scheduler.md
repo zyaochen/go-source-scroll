@@ -298,7 +298,7 @@ func adjustCgroupGOMAXPROCS(procs int32, cpu cgroup.CPU) int32 {
 
 1. **兼容 v1/v2 并缓存 fd**：`defaultGOMAXPROCSInit()` 启动时解析 `/proc/self/cgroup` 与 `/proc/self/mountinfo` 打开 cgroup v1（`cpu.cfs_quota_us`/`cpu.cfs_period_us`）或 v2（`cpu.max`）限额文件并常开缓存，取进程 CPU 亲和数 `getCPUCount()` 与 $`\max(2,\ \lceil L \rceil)`$ 两者之小。
 2. **向上取整且保底为 2**：不同于 `automaxprocs` 下取整且最小 1，Go 1.25 对小数配额向上取整（1.94 → 2、2.3 → 3）以用满配额并避免 VPA 死锁；下限取 2（1 核宿主机仍保 1）防止低配额容器退化为纯单线程 [[7]](https://go.dev/blog/container-aware-gomaxprocs)[[20]](https://github.com/golang/go/issues/73193)。
-3. **只读 CPU limit，忽略 CPU request**：`cpu.shares`/`cpu.weight` 是争抢权重而非硬天花板；忽略 request 才能让不设 limit 的容器继续借用宿主机空闲算力。
+3. **只读 CPU limit，忽略 CPU request**：`cpu.shares`/`cpu.weight` 是争抢权重而非硬上限；忽略 request 才能让不设 limit 的容器继续借用宿主机空闲算力。
 4. **每秒动态巡检在线扩缩**：`sysmon` 每 1 秒（`lastgomaxprocs + 1e9 <= now`）重读缓存 fd；配额变化时唤醒 `updateMaxProcsGoroutine` 经短暂 STW 调 `procresize(newprocs)` 在线伸缩 `allp` 与 `stealOrder`，免重启适配 Kubernetes 原地垂直扩容 [[11]](https://github.com/golang/go/blob/release-branch.go1.25/src/runtime/proc.go)。
 
 用 `calc/11.py` 复算九组典型容器×宿主机规格（同时标出 Go ≤1.24 相对配额的超配倍率，如 0.5/8 核为 16×、1.94/16 核为 8.2×、2.0/24 核为 12×、2.3/16 核为 7.0×）：

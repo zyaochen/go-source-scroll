@@ -250,7 +250,7 @@ Go 1.21 将最终 `consMark` 改为取当前周期与前 4 个周期测量值（
 
 ## 第 4 章 · 从 GOGC 到 GOMEMLIMIT：内存上限、CPU 漏桶与算术权衡
 
-Go 1.5 时代「只留一个 `GOGC` 旋钮」的简洁哲学 [[3]](https://go.dev/blog/go15gc) 在容器 cgroup 硬配额下暴露出致命盲区：只有相对活堆倍率、没有绝对内存天花板。2022 年 Go 1.19 落地的软内存上限 `GOMEMLIMIT`（Proposal #48409）补上了容器化时代缺失的第二只旋钮 [[15]](https://github.com/golang/proposal/blob/master/design/48409-soft-memory-limit.md)[[17]](https://go.dev/doc/go1.19)。
+Go 1.5 时代「只留一个 `GOGC` 旋钮」的简洁哲学 [[3]](https://go.dev/blog/go15gc) 在容器 cgroup 硬配额下暴露出致命盲区：只有相对活堆倍率、没有绝对内存上限。2022 年 Go 1.19 落地的软内存上限 `GOMEMLIMIT`（Proposal #48409）补上了容器化时代缺失的第二只旋钮 [[15]](https://github.com/golang/proposal/blob/master/design/48409-soft-memory-limit.md)[[17]](https://go.dev/doc/go1.19)。
 
 ### 4.1 GOGC 成本模型与多档位算术对照
 

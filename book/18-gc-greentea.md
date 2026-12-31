@@ -43,7 +43,7 @@ Go 1.8 混合写屏障把 STW 停顿压进 0.1 ms 之后，Go 收集器近八年
 
 - **跨页随机跳转摧毁预取与缓存命中**：对象在图中的邻接关系与物理内存布局往往脱节。从 LIFO 队列弹出 64 B 对象后，读取指针字段会跳向另一张毫无空间关系的 8 KiB 页面，硬件预取器失效，TLB 与末级缓存（LLC）持续未命中。
 - **元数据与对象本体分离放大缓存行访问**：Go 1.24 路径处理每个新发现指针 `p` 时，既要经 `mheap_.arenas` 查外置 `mspan`，又要读写堆外 `gcmarkBits`，弹出时再读对象本体与掩码，单对象平均触及约 3.00 条彼此分离的随机缓存行 [[2]](https://github.com/golang/go/issues/73581)。
-- **多核竞争加剧内存总线拥塞**：随着核心数持续增加、单核可用内存带宽反降，几十个标记协程同时对分散内存页发起随机读和原子写，共享全局 `work.full` 队列与原子位图更新成为多路 NUMA 的扩展天花板 [[2]](https://github.com/golang/go/issues/73581)。
+- **多核竞争加剧内存总线拥塞**：随着核心数持续增加、单核可用内存带宽反降，几十个标记协程同时对分散内存页发起随机读和原子写，共享全局 `work.full` 队列与原子位图更新成为多路 NUMA 的扩展上限 [[2]](https://github.com/golang/go/issues/73581)。
 
 Green Tea（最初由 Austin Clements 在 2018 年提出，2025 年由 Michael Knyszek 与 Austin Clements 落地）把思路反了过来：不再把「对象」放进工作队列，而是把 8 KiB 对齐的「Span 页面」放进工作队列，刻意延迟扫描以在同一 Span 上攒够多个待扫对象，再按物理地址顺序整页批扫 [[2]](https://github.com/golang/go/issues/73581)[[5]](https://github.com/golang/go/blob/master/src/runtime/mgcmark_greenteagc.go)。
 
@@ -259,7 +259,7 @@ func (c Cleanup) Stop()
 
 ### 4.3 Go 1.25 容器感知 `GOMAXPROCS` 与 Pacer / 50% CPU 漏桶动态联动
 
-在容器化生产环境里，Go 1.25 还修补了一处困扰 GC 步调多年的经典断层（Proposal `#73193`） [[3]](https://go.dev/doc/go1.25)[[23]](https://github.com/golang/go/issues/73193)。如 [GS-17](./17-gc-mark-barrier.md) 所述，Pacer 的 25% 后台标记预算与防内存颠簸的 50% CPU 漏桶 `gcCPULimiter`（容量 `1.0 * GOMAXPROCS` cpu-s、窗口 `2.0 * GOMAXPROCS` cpu-s）全部直接按 `GOMAXPROCS` 缩放 [[24]](https://github.com/golang/go/blob/master/src/runtime/mgclimit.go)[[25]](https://go.dev/doc/gc-guide)。Go 1.24 及以前默认取宿主机逻辑核数：64 核宿主机跑 2.0 核容器若未接入第三方 `automaxprocs`，Pacer 会拉起 16 个 Dedicated 后台标记协程（超容器配额 8.0×）打爆 CFS 限流，且漏桶容量错设为 64.0 cpu-s 令 50% 保护失效。
+在容器化生产环境里，Go 1.25 还修补了一处困扰 GC 步调多年的经典断层（Proposal `#73193`） [[3]](https://go.dev/doc/go1.25)[[23]](https://github.com/golang/go/issues/73193)。如 [GS-17](./17-gc-mark-barrier.md) 所述，Pacer 的 25% 后台标记预算与防内存颠簸的 50% CPU 漏桶 `gcCPULimiter`（容量 `1.0 * GOMAXPROCS` cpu-s、窗口 `2.0 * GOMAXPROCS` cpu-s）全部直接按 `GOMAXPROCS` 缩放 [[24]](https://github.com/golang/go/blob/master/src/runtime/mgclimit.go)[[25]](https://go.dev/doc/gc-guide)。Go 1.24 及以前默认取宿主机逻辑核数：64 核宿主机跑 2.0 核容器若未接入第三方 `automaxprocs`，Pacer 会拉起 16 个 Dedicated 后台标记协程（超容器配额 8.0×）触及 CFS 限流，且漏桶容量错设为 64.0 cpu-s 令 50% 保护失效。
 
 Go 1.25 在 `runtime/cgroup_linux.go` 原生内置容器感知 `GOMAXPROCS` [[3]](https://go.dev/doc/go1.25)[[23]](https://github.com/golang/go/issues/73193)：
 
