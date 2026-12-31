@@ -108,7 +108,7 @@ Go 语言规范定义了 channel 的收发与关闭语义 [[2]](https://go.dev/r
 
 1. **`nil` 检查**：非阻塞直接返回 `false`；阻塞直接 `gopark(nil, nil, waitReasonChanSendNilChan / waitReasonChanReceiveNilChan, ...)` 永久休眠。
 2. **`synctest` 泡泡校验与 `timer` 驱动**：跨泡泡访问直接 `fatal`；对 `c.timer != nil` 的通道，接收前先调 `c.timer.maybeRunChan(c)` 同步触发到期时间 [[5]](https://github.com/golang/go/blob/go1.26.1/src/runtime/chan.go)。
-3. **非阻塞无锁失败快路径**：这是 Go 真正落地的无锁优化——当 `!block` 且操作注定失败时彻底跳过 `lock(&c.lock)`，避免高频轮询空闲 `stop` 通道打爆互斥锁 [[5]](https://github.com/golang/go/blob/go1.26.1/src/runtime/chan.go)。
+3. **非阻塞无锁失败快路径**：这是 Go 真正落地的无锁优化——当 `!block` 且操作注定失败时彻底跳过 `lock(&c.lock)`，避免高频轮询空闲 `stop` 通道拖垮互斥锁 [[5]](https://github.com/golang/go/blob/go1.26.1/src/runtime/chan.go)。
 
 发送与接收两侧的无锁双检在内存序上并不对称 [[5]](https://github.com/golang/go/blob/go1.26.1/src/runtime/chan.go)：
 - **非阻塞发送快路径**：`if !block && c.closed == 0 && full(c) { return false }`。因已关闭通道不会退回「未关闭」，即便读取 `c.closed` 与 `full(c)`（单字读 `recvq.first == nil` 或 `qcount == dataqsiz`）乱序，仍存在某个瞬间同时满足未关闭且满，无需昂贵原子栅栏。

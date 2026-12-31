@@ -293,7 +293,7 @@ func (v Value) SetInt(x int64) {
 | `fv.Set(reflect.ValueOf(int64(1024)))`（逃逸装箱 8 B） | 22.00 ns/op | 8 B/op | 1 | 2,200.0 ms | 762.9 MiB | 44.0× |
 | `fv.Set(reflect.ValueOf(struct32B))`（逃逸装箱 32 B） | 28.00 ns/op | 32 B/op | 1 | 2,800.0 ms | 3,051.8 MiB | 56.0× |
 
-对照表里最值得留意的拐点在第三行与第四行之间：`SetInt` 绕过 `ValueOf` 装箱与 `assignTo`/`typedmemmove`，零分配且比逃逸的 `Value.Set(ValueOf(int64(1024)))` 快 11.9×（185.0 ms vs 2,200.0 ms）；而 `Value.Set(ValueOf(int64(42)))` 恰巧落入 `staticuint64s[256]` 静态池，测试期看似零分配（580.0 ms），一换真实业务数值 `1024` 立刻多出 762.9 MiB 堆垃圾，写 32 B 结构体更是每 1 亿次制造 3,051.8 MiB 分配，顺带引爆 GC 标记协助（见 [GS-17](./17-gc-mark-barrier.md)）。
+对照表里最值得留意的拐点在第三行与第四行之间：`SetInt` 绕过 `ValueOf` 装箱与 `assignTo`/`typedmemmove`，零分配且比逃逸的 `Value.Set(ValueOf(int64(1024)))` 快 11.9×（185.0 ms vs 2,200.0 ms）；而 `Value.Set(ValueOf(int64(42)))` 恰巧落入 `staticuint64s[256]` 静态池，测试期看似零分配（580.0 ms），一换真实业务数值 `1024` 立刻多出 762.9 MiB 堆垃圾，写 32 B 结构体更是每 1 亿次制造 3,051.8 MiB 分配，顺带触发 GC 标记协助（见 [GS-17](./17-gc-mark-barrier.md)）。
 
 ### 3.3 `reflect.Value.Method.Call` vs 直接调用：ABI 拼帧与链接器 DCE 杀手
 

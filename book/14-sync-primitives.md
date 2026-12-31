@@ -27,7 +27,7 @@
 | 第 1 章 | 锁竞争为何在低核流畅、高核突然断崖下跌 | `Mutex` 32 位 `state`、1.0 ms 饥饿模式、`sema` Treap 与 `goyield` | `pprof/mutex`、`go tool trace` |
 | 第 2 章 | 为什么 `RWMutex` 过单测却在线上死锁，`WaitGroup` 何时 panic | `readerCount` 负偏移、64 位打包状态、`WaitGroup.Go`、`Once` 快慢路径 | `pprof/goroutine`、`go vet` |
 | 第 3 章 | `atomic` 能否替代锁，为何 Go 不暴露 C++ relaxed 序 | Go 1.19 顺序一致内存模型、`atomic.Pointer[T]`、`atomic.Value` 自旋协议 | `go test -race`、`go tool objdump` |
-| 第 4 章 | `sync.Pool` 怎样跨 GC 省分配，为何反而把容器打爆 OOM | per-P `poolLocal`（128 B）、`poolChain`、`victim` 与 64 KiB 容量熔断 | `pprof/heap`、`GODEBUG=gctrace=1` |
+| 第 4 章 | `sync.Pool` 怎样跨 GC 省分配，为何反而导致容器 OOM | per-P `poolLocal`（128 B）、`poolChain`、`victim` 与 64 KiB 容量熔断 | `pprof/heap`、`GODEBUG=gctrace=1` |
 | 第 5 章 | 真实大规模 Go 服务踩过哪些锁、死锁与对象池事故 | `#33747`、Cloudflare RRDNS、Cilium `#29078`、`#23199` 与 `#17953` | `go tool trace`、goroutine dump |
 | 第 6 章 | 值班碰到锁延迟、goroutine 积压或 Pool 膨胀怎么排查 | 12 项量化核查与处置阈值 | `pprof/mutex`、`pprof/block`、`runtime/metrics` |
 
@@ -120,7 +120,7 @@ type semTable [semTabSize]struct {
 | 32 | 731.1 | 22.8× | 870.0 | 27.2× | 65,020.0 | 高竞争（超 1.0 ms 切饥饿模式） |
 | 64 | 736.5 | 23.0× | 920.0 | 28.8× | 65,020.0 | 高竞争（超 1.0 ms 切饥饿模式） |
 
-从 `N=1` 到 `N=4`，即便不休眠，跨核 MESI 排他行弹跳已把耗时推高 6.9×；到 `N=64`，Go 1.14+ 饥饿模式仅比正常模式多约 25%（920.0 vs 736.5 ns/op），而 Go 1.9–1.13 会飙到 65,020.0 ns/op。把 `#33747` 基准参数（总任务 350.0 µs、临界区 3.5 µs、理想上限 100.0×）代入一阶公式，65.0 µs 交接税把串行段放大 19.6× 至 68.5 µs，全局吞吐天花板收束到：
+从 `N=1` 到 `N=4`，即便不休眠，跨核 MESI 排他行弹跳已把耗时推高 6.9×；到 `N=64`，Go 1.14+ 饥饿模式仅比正常模式多约 25%（920.0 vs 736.5 ns/op），而 Go 1.9–1.13 会飙到 65,020.0 ns/op。把 `#33747` 基准参数（总任务 350.0 µs、临界区 3.5 µs、理想上限 100.0×）代入一阶公式，65.0 µs 交接税把串行段放大 19.6× 至 68.5 µs，全局吞吐上限收束到：
 
 $$
 S_{\max} = \frac{T_{\text{task}}}{T_{\text{cs}} + T_{\text{handoff}}} = \frac{350.0}{3.5 + 65.0} = 5.1\times

@@ -35,7 +35,7 @@
 
 ## 第 1 章 · 拉链桶时代（Go 1.1–1.23）：`hmap`、`bmap` 与渐进搬迁的边界
 
-Go 1.1 弃用 Go 1.0 的多级子表哈希，改用沿用至 Go 1.23 的「固定 8 槽主桶 + 溢出链表」混合设计 [[12]](https://github.com/golang/go/blob/go1.23.0/src/runtime/map.go)[[32]](https://golang.design/under-the-hood/)：每 8 对键值打包进一块连续 `bmap` 缓解单节点链表追指针，超出 8 对才挂堆上溢出桶。这套架构服役了十二年，也在缓存局部性、负载上限与扩容滞留上留下了三道硬天花板。
+Go 1.1 弃用 Go 1.0 的多级子表哈希，改用沿用至 Go 1.23 的「固定 8 槽主桶 + 溢出链表」混合设计 [[12]](https://github.com/golang/go/blob/go1.23.0/src/runtime/map.go)[[32]](https://golang.design/under-the-hood/)：每 8 对键值打包进一块连续 `bmap` 缓解单节点链表追指针，超出 8 对才挂堆上溢出桶。这套架构服役了十二年，也在缓存局部性、负载上限与扩容滞留上留下了三道硬瓶颈。
 
 ### 1.1 `hmap` 表头、哈希种子与 `bmap` 8 槽紧凑布局
 
@@ -80,7 +80,7 @@ type hmap struct {
 
 这套机制埋下了一个典型线上坑：读路径 `mapaccess` 永不触发 `evacuate()`。启动时批量灌满、随后以只读为主的大缓存，只要最后几万条刚好越过 $`6.5 \times 2^{B-1}`$ 门槛（例如 350 万条刚过 $`6.5 \times 2^{19} = 3{,}407{,}872`$），就会把 $`2^{20}`$ 新桶与 $`2^{19}`$ 旧桶长期同时锁在活堆里——主桶直接放大 1.5 倍，叠加 $`2^{B-4}`$ 预分配溢出桶后相对纯载荷放大高达 3.88 倍 [[29]](https://www.datadoghq.com/blog/engineering/go-swiss-tables/)。
 
-### 1.3 拉链桶走入天花板的三组数字
+### 1.3 拉链桶触及上限的三组数字
 
 Go 1.23 `runtime/map.go` 顶部记录了 64 位下 8 B 键 + 8 B 值满载扩容前夕的实测对照 [[12]](https://github.com/golang/go/blob/go1.23.0/src/runtime/map.go)：
 

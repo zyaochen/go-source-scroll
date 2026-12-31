@@ -14,7 +14,7 @@
 
 | 你想做的事 | 看哪几篇 |
 |---|---|
-| 排一个生产性能事故 | GS-20（拿到 metrics/pprof/trace）+ 对应机制篇（先查 CASES.md 里的事故归宿） |
+| 排一个生产性能事故 | GS-20（拿到 metrics/pprof/trace）+ 对应机制篇内的【公开事故】与 Runbook 小节 |
 | 升级 Go 版本前的回归评估 | 对应演进篇（GC → GS-17/18；调度 → GS-11/12；模块 → GS-21；testing → GS-22） |
 | 看懂 map 的工作原理 | GS-06 → GS-14（sync.Map 并发）→ GS-09（for-range 随机） |
 | 写一篇内部技术分享 | GS-17（GC 演化主线）+ GS-18（Green Tea 未来）→ 拿演进链图直接当 slide |
@@ -80,11 +80,11 @@
 
 ## 四、公开事故全库
 
-本卷收录了 78 起工程界真实发生的 Go 事故，覆盖 Cloudflare、Datadog、Kubernetes、Twitch、Let's Encrypt、Allegro、gRPC、CockroachDB、Cilium、Tailscale、Prometheus、Discord 等一线团队复盘。每起都有原文复盘链接，写进 CASES.md（私有工作副本），本文中只在对应章节内呈现。
+本卷收录了 78 起工程界真实发生的 Go 事故，覆盖 Cloudflare、Datadog、Kubernetes、Twitch、Let's Encrypt、Allegro、gRPC、CockroachDB、Cilium、Tailscale、Prometheus、Discord 等一线团队复盘，全部在对应章节内呈现并附原文复盘链接。
 
 ## 五、工具与环境
 
-- 本卷所有数字都能在 `tools/arith.py`（合并自各篇 `calc/NN.py`）里用一条命令复算。
+- 本卷在仓库 `probes/` 提供 6 条单命令机制探针，可直接用本机 `go` 观察逃逸分析、边界检查消除、GC 追踪与数据竞争；正文示意算例参数与算式已在对应章节给出。
 - 微基准实测环境统一标注在每篇第 4/6 章（多为 Go 1.26.1，`darwin/arm64`，Apple M4 Pro）。
 - 手绘图由 [sketch-figure](https://github.com/zyaochen/skills) 引擎确定性生成，spec 在 `figures/<slug>/` 目录。
 - 排版 / 门禁命令：`python3 tools/check_book.py --all`、`python3 tools/build_figures.py --check`。

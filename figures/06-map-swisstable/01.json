@@ -1,7 +1,7 @@
 {
   "type": "evolution_chain",
   "title": "Go Map 三代演化：从桶链搬迁到 Swiss Table 并行探测",
-  "subtitle": "每次底层重构都针对上一代在缓存局部性、负载因子与扩容停顿上的硬天花板",
+  "subtitle": "每次底层重构都针对上一代在缓存局部性、负载因子与扩容停顿上的硬上限",
   "badge": "演进链",
   "cols": 3,
   "steps": [
